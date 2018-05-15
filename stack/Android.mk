@@ -35,9 +35,19 @@ LOCAL_C_INCLUDES:= \
                    $(LOCAL_PATH)/../ \
                    $(bluetooth_C_INCLUDES)
 
+ifneq ($(TARGET_SUPPORTS_WEARABLES),true)
+LOCAL_C_INCLUDES+= \
+                   vendor/qcom/opensource/bluetooth/system_bt_ext
+else
+LOCAL_C_INCLUDES+= \
+                   device/qcom/msm8909w/opensource/bluetooth/system_bt_ext
+endif
 LOCAL_SRC_FILES:= \
     ./a2dp/a2d_api.c \
     ./a2dp/a2d_sbc.c \
+    ./a2dp/a2d_aptx.c \
+    ./a2dp/a2d_aptx_hd.c \
+    ./a2dp/a2d_aac.c \
     ./avrc/avrc_api.c \
     ./avrc/avrc_sdp.c \
     ./avrc/avrc_opt.c \
@@ -152,6 +162,7 @@ LOCAL_SRC_FILES:= \
 LOCAL_MODULE := libbt-stack
 LOCAL_STATIC_LIBRARIES := libbt-hci
 LOCAL_SHARED_LIBRARIES := libcutils
+
 
 LOCAL_CFLAGS += $(bluetooth_CFLAGS)
 LOCAL_CONLYFLAGS += $(bluetooth_CONLYFLAGS)

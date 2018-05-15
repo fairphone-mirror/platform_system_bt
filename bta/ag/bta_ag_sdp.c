@@ -23,6 +23,9 @@
  *
  ******************************************************************************/
 
+#include <stdio.h>
+#include <stdlib.h>
+#include <errno.h>
 #include <string.h>
 #include "bta_api.h"
 #include "bta_sys.h"
@@ -32,6 +35,8 @@
 #include "btm_api.h"
 #include "bt_common.h"
 #include "utl.h"
+#include "bt_utils.h"
+#include "device/include/interop_config.h"
 
 /* Number of protocol elements in protocol element list. */
 #define BTA_AG_NUM_PROTO_ELEMS      2
@@ -159,7 +164,7 @@ BOOLEAN bta_ag_add_record(UINT16 service_uuid, char *p_service_name, UINT8 scn,
     if (service_uuid == UUID_SERVCLASS_AG_HANDSFREE)
     {
         profile_uuid = UUID_SERVCLASS_HF_HANDSFREE;
-        version = BTA_HFP_VERSION;
+        version = HFP_VERSION_1_6;
     }
     else
     {
@@ -322,7 +327,8 @@ BOOLEAN bta_ag_sdp_find_attr(tBTA_AG_SCB *p_scb, tBTA_SERVICE_MASK service)
     }
     else
     {
-        return result;
+        uuid = UUID_SERVCLASS_HEADSET_HS;
+        p_scb->peer_version = 0x0100;   /* Default version */
     }
 
     /* loop through all records we found */
@@ -371,6 +377,16 @@ BOOLEAN bta_ag_sdp_find_attr(tBTA_AG_SCB *p_scb, tBTA_SERVICE_MASK service)
                 if (p_scb->peer_features == 0)
                     p_scb->peer_features = p_attr->attr_value.v.u16;
             }
+
+            /* Remote supports 1.7, store it in the file */
+            if (p_scb->peer_version == HFP_VERSION_1_7)
+            {
+                bt_bdaddr_t remote_bdaddr;
+                bdcpy(remote_bdaddr.address, p_scb->peer_addr);
+                interop_database_add_addr(INTEROP_HFP_1_7_BLACKLIST,
+                                (bt_bdaddr_t *)&remote_bdaddr, 3);
+            }
+
         }
         else    /* HSP */
         {
@@ -445,10 +461,21 @@ void bta_ag_do_disc(tBTA_AG_SCB *p_scb, tBTA_SERVICE_MASK service)
             num_uuid = 2;
         }
     }
-    /* HSP acceptor; no discovery */
+    /* HSP acceptor; get features */
     else
     {
-        return;
+       attr_list[0] = ATTR_ID_SERVICE_CLASS_ID_LIST;
+       attr_list[1] = ATTR_ID_PROTOCOL_DESC_LIST;
+       attr_list[2] = ATTR_ID_BT_PROFILE_DESC_LIST;
+       attr_list[3] = ATTR_ID_REMOTE_AUDIO_VOLUME_CONTROL;
+       num_attr = 4;
+
+       uuid_list[0].uu.uuid16 = UUID_SERVCLASS_HEADSET;        /* Legacy from HSP v1.0 */
+       if (p_scb->hsp_version >= HSP_VERSION_1_2)
+       {
+           uuid_list[1].uu.uuid16 = UUID_SERVCLASS_HEADSET_HS;
+           num_uuid = 2;
+       }
     }
 
     /* allocate buffer for sdp database */
@@ -462,8 +489,11 @@ void bta_ag_do_disc(tBTA_AG_SCB *p_scb, tBTA_SERVICE_MASK service)
     if(db_inited)
     {
         /*Service discovery not initiated */
+        /*Fix for below Klockwork issue
+         *Array 'bta_ag_sdp_cback_tbl' size is 3
+         *Possible attempt to access element -1,3..USHRT_MAX-1 of array 'bta_ag_sdp_cback_tbl' */
         db_inited = SDP_ServiceSearchAttributeRequest(p_scb->peer_addr, p_scb->p_disc_db,
-                                      bta_ag_sdp_cback_tbl[bta_ag_scb_to_idx(p_scb) - 1]);
+                                      bta_ag_sdp_cback_tbl[(UINT16)(bta_ag_scb_to_idx(p_scb) - 1)]);
     }
 
     if(!db_inited)

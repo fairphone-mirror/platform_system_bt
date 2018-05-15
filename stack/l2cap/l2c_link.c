@@ -41,12 +41,13 @@
 #include "btm_api.h"
 #include "btm_int.h"
 #include "btcore/include/bdaddr.h"
-
+#include "device/include/interop_config.h"
 
 extern fixed_queue_t *btu_general_alarm_queue;
 
 static BOOLEAN l2c_link_send_to_lower (tL2C_LCB *p_lcb, BT_HDR *p_buf);
 
+#define HI_PRI_LINK_QUOTA 2 //Mininum ACL buffer quota for high priority link
 /*******************************************************************************
 **
 ** Function         l2c_link_hci_conn_req
@@ -63,6 +64,7 @@ BOOLEAN l2c_link_hci_conn_req (BD_ADDR bd_addr)
     tL2C_LCB        *p_lcb_cur;
     int             xx;
     BOOLEAN         no_links;
+    bt_bdaddr_t     remote_bdaddr;
 
     /* See if we have a link control block for the remote device */
     p_lcb = l2cu_find_lcb_by_bd_addr (bd_addr, BT_TRANSPORT_BR_EDR);
@@ -75,6 +77,7 @@ BOOLEAN l2c_link_hci_conn_req (BD_ADDR bd_addr)
         {
             btsnd_hcic_reject_conn (bd_addr, HCI_ERR_HOST_REJECT_RESOURCES);
             L2CAP_TRACE_ERROR ("L2CAP failed to allocate LCB");
+            GENERATE_VENDOR_LOGS();
             return FALSE;
         }
 
@@ -101,7 +104,11 @@ BOOLEAN l2c_link_hci_conn_req (BD_ADDR bd_addr)
             else
                 p_lcb->link_role = l2cu_get_conn_role(p_lcb);
         }
-
+        bdcpy(remote_bdaddr.address, bd_addr);
+        if ((p_lcb->link_role == BTM_ROLE_MASTER)&&(interop_database_match_addr(INTEROP_DISABLE_ROLE_SWITCH, (bt_bdaddr_t *)&remote_bdaddr))) {
+            p_lcb->link_role = BTM_ROLE_SLAVE;
+            L2CAP_TRACE_WARNING ("l2c_link_hci_conn_req:set link_role= %d",p_lcb->link_role);
+        }
 
         /* Tell the other side we accept the connection */
         btsnd_hcic_accept_conn (bd_addr, p_lcb->link_role);
@@ -175,6 +182,13 @@ BOOLEAN l2c_link_hci_conn_comp (UINT8 status, UINT16 handle, BD_ADDR p_bda)
     if (!p_lcb)
     {
         L2CAP_TRACE_WARNING ("L2CAP got conn_comp for unknown BD_ADDR");
+
+        /* Connection complete received when no link control block is present for this address
+         * However ACL entry is already created
+         * Removing connection entry at ACL and sending disconnect because l2c and acl are out of sync */
+        btm_remove_acl(p_bda, BT_TRANSPORT_BR_EDR);
+        btm_acl_removed(p_bda, BT_TRANSPORT_BR_EDR);
+
         return (FALSE);
     }
 
@@ -276,6 +290,7 @@ BOOLEAN l2c_link_hci_conn_comp (UINT8 status, UINT16 handle, BD_ADDR p_bda)
             {
                 /* we are in collision situation, wait for connecttion request from controller */
                 p_lcb->link_state = LST_CONNECTING;
+                GENERATE_VENDOR_LOGS();
             }
             else
             {
@@ -487,6 +502,28 @@ BOOLEAN l2c_link_hci_disc_comp (UINT16 handle, UINT8 reason)
           }
 #endif
         }
+            if (p_lcb->transport == BT_TRANSPORT_BR_EDR)
+            {
+                if (p_lcb->sent_not_acked > 0)
+                {
+                    l2cb.controller_xmit_window += p_lcb->sent_not_acked;
+                    if (l2cb.controller_xmit_window > l2cb.num_lm_acl_bufs)
+                    {
+                        l2cb.controller_xmit_window = l2cb.num_lm_acl_bufs;
+                    }
+                    p_lcb->sent_not_acked = 0;
+                }
+                p_lcb->partial_segment_being_sent = FALSE;
+
+                /* Stop the link connect timer if sent */
+                if (p_lcb->w4_info_rsp)
+                {
+                    alarm_cancel(p_lcb->l2c_lcb_timer);
+                    p_lcb->w4_info_rsp = FALSE;
+                }
+
+                btm_acl_removed(p_lcb->remote_bd_addr, BT_TRANSPORT_BR_EDR);
+            }
             if (l2cu_create_conn(p_lcb, transport))
                 lcb_is_free = FALSE; /* still using this lcb */
         }
@@ -587,6 +624,9 @@ void l2c_link_timeout (tL2C_LCB *p_lcb)
 #endif
         /* Release the LCB */
         l2cu_release_lcb (p_lcb);
+
+        /*Generate logs for link timeout while connecting/disconnecting*/
+        GENERATE_VENDOR_LOGS();
     }
 
     /* If link is connected, check for inactivity timeout */
@@ -652,6 +692,9 @@ void l2c_link_timeout (tL2C_LCB *p_lcb)
                 l2cu_process_fixed_disc_cback(p_lcb);
                 p_lcb->link_state = LST_DISCONNECTING;
                 timeout_ms = L2CAP_LINK_DISCONNECT_TIMEOUT_MS;
+
+                /*Link timeout must not occur while bonding*/
+                GENERATE_VENDOR_LOGS();
             }
             else
             {
@@ -775,6 +818,14 @@ void l2c_link_adjust_allocation (void)
     while ( (num_hipri_links * high_pri_link_quota + low_quota) > controller_xmit_quota )
         high_pri_link_quota--;
 
+    /*Adjust high pri link with min 3 buffers*/
+    if(num_hipri_links > 0)
+    {
+      if(high_pri_link_quota < HI_PRI_LINK_QUOTA)
+      {
+        high_pri_link_quota  = HI_PRI_LINK_QUOTA;
+      }
+    }
     /* Work out the xmit quota and buffer quota high and low priorities */
     hi_quota  = num_hipri_links * high_pri_link_quota;
     low_quota = (hi_quota < controller_xmit_quota) ? controller_xmit_quota - hi_quota : 1;

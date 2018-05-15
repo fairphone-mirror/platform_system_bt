@@ -157,6 +157,7 @@ typedef struct
     UINT16            next_attr_index; /* attr index for next continuation response */
     UINT16            next_attr_start_id;  /* attr id to start with for the attr index in next cont. response */
     tSDP_RECORD       *prev_sdp_rec; /* last sdp record that was completely sent in the response */
+    tSDP_RECORD       *curr_sdp_rec; /* sdp record that is currently being sent in the response */
     BOOLEAN           last_attr_seq_desc_sent; /* whether attr seq length has been sent previously */
     UINT16            attr_offset; /* offset within the attr to keep trak of partial attributes in the responses */
 } tSDP_CONT_INFO;
@@ -274,6 +275,7 @@ extern tCONN_CB *sdpu_find_ccb_by_cid (UINT16 cid);
 extern tCONN_CB *sdpu_find_ccb_by_db (tSDP_DISCOVERY_DB *p_db);
 extern tCONN_CB *sdpu_allocate_ccb (void);
 extern void      sdpu_release_ccb (tCONN_CB *p_ccb);
+extern void      sdpu_update_ccb_cont_info (UINT32 handle);
 
 extern UINT8    *sdpu_build_attrib_seq (UINT8 *p_out, UINT16 *p_attr, UINT16 num_attrs);
 extern UINT8    *sdpu_build_attrib_entry (UINT8 *p_out, tSDP_ATTRIBUTE *p_attr);
@@ -300,6 +302,11 @@ extern void sdpu_uuid16_to_uuid128(UINT16 uuid16, UINT8* p_uuid128);
 extern tSDP_RECORD    *sdp_db_service_search (tSDP_RECORD *p_rec, tSDP_UUID_SEQ *p_seq);
 extern tSDP_RECORD    *sdp_db_find_record (UINT32 handle);
 extern tSDP_ATTRIBUTE *sdp_db_find_attr_in_rec (tSDP_RECORD *p_rec, UINT16 start_attr, UINT16 end_attr);
+extern BOOLEAN SDP_AddAttributetoRecord (tSDP_RECORD *p_rec, UINT16 attr_id, UINT8 attr_type,
+                                  UINT32 attr_len, UINT8 *p_val);
+extern BOOLEAN SDP_AddProfileDescriptorListtoRecord (tSDP_RECORD *p_rec, UINT16 profile_uuid,
+                                      UINT16 version);
+extern BOOLEAN SDP_DeleteAttributefromRecord (tSDP_RECORD *p_rec, UINT16 attr_id);
 
 
 /* Functions provided by sdp_server.c
@@ -309,6 +316,10 @@ extern void     sdp_server_handle_client_req (tCONN_CB *p_ccb, BT_HDR *p_msg);
 #else
 #define sdp_server_handle_client_req(p_ccb, p_msg)
 #endif
+
+extern BOOLEAN sdp_dev_blacklisted_for_avrcp15 (BD_ADDR addr);
+extern int sdp_get_stored_avrc_tg_version(BD_ADDR addr);
+
 
 /* Functions provided by sdp_discovery.c
 */

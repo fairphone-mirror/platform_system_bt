@@ -34,7 +34,7 @@
 ********************************************************************************/
 
 #define ASSERTC(cond, msg, val) if (!(cond)) { LOG_ERROR(LOG_TAG, \
-    "### ASSERT : %s line %d %s (%d) ###", __FILE__, __LINE__, msg, val);}
+    "### ASSERT : %s %s line %d %s (%d) ###", __FILE__, __func__, __LINE__, msg, val);}
 
 /* Calculate start of event enumeration; id is top 8 bits of event */
 #define BTIF_SIG_START(id)       ((id) << 8)
@@ -125,7 +125,9 @@ enum
     BTIF_DM_CB_HID_REMOTE_NAME,   /* Remote name callback for HID device */
     BTIF_DM_CB_BOND_STATE_BONDING,
     BTIF_DM_CB_LE_TX_TEST,    /* BLE Tx Test command complete callback */
+    BTIF_DM_CB_LE_ENH_TX_TEST,    /* BLE Enh Tx Test command complete callback */
     BTIF_DM_CB_LE_RX_TEST,    /* BLE Rx Test command complete callback */
+    BTIF_DM_CB_LE_ENH_RX_TEST,    /* BLE Enh Rx Test command complete callback */
     BTIF_DM_CB_LE_TEST_END,   /* BLE Test mode end callback */
 
     BTIF_HFP_CB_START  = BTIF_SIG_CB_START(BTIF_HFP),
@@ -137,6 +139,19 @@ enum
     BTIF_HF_CLIENT_CLIENT_CB_START  = BTIF_SIG_CB_START(BTIF_HF_CLIENT),
     BTIF_HF_CLIENT_CB_AUDIO_CONNECTING, /* AUDIO connect has been sent to BTA successfully */
 };
+
+/*
+ * Logger preference, based on which the Bluetooth logging is
+ * enabled.
+ */
+#ifdef BLUEDROID_DEBUG
+typedef enum {
+    CONFIG_PREFERENCE_FALSE = 0,
+    CONFIG_PREFERENCE_TRUE,
+    DEV_OPT_PREFERENCE,
+    NO_PREFERENCE,
+} logging_preference_t;
+#endif
 
 /* Macro definitions for BD ADDR persistence */
 
@@ -215,5 +230,7 @@ void btif_remote_properties_evt(bt_status_t status, bt_bdaddr_t *remote_addr,
                                    uint32_t num_props, bt_property_t *p_props);
 
 void btif_init_ok(UNUSED_ATTR uint16_t event, UNUSED_ATTR char *p_param);
+
+void btif_ssr_cleanup(void);
 
 #endif /* BTIF_COMMON_H */

@@ -35,7 +35,8 @@
 #include "hcidefs.h"
 #include "bt_utils.h"
 #include "device/include/controller.h"
-
+#include "device/include/interop.h"
+extern void bta_dm_pm_set_sniff_policy_toggle(BD_ADDR peer_addr, BOOLEAN bDisable);
 
 #if BTM_SCO_INCLUDED == TRUE
 
@@ -641,6 +642,10 @@ tBTM_STATUS BTM_CreateSco (BD_ADDR remote_bda, BOOLEAN is_orig, UINT16 pkt_types
                         {
                             BTM_TRACE_DEBUG("%s In sniff, park or pend mode: %d", __func__, state);
                             memset( (void*)&pm, 0, sizeof(pm));
+                            if (interop_match_addr(INTEROP_DISABLE_SNIFF_POLICY_DURING_SCO,
+                                             (const bt_bdaddr_t *)&remote_bda)) {
+                                bta_dm_pm_set_sniff_policy_toggle(remote_bda, true);
+                            }
                             pm.mode = BTM_PM_MD_ACTIVE;
                             BTM_SetPowerMode(BTM_PM_SET_ONLY_ID, remote_bda, &pm);
                             p->state = SCO_ST_PEND_UNPARK;
@@ -708,7 +713,10 @@ tBTM_STATUS BTM_CreateSco (BD_ADDR remote_bda, BOOLEAN is_orig, UINT16 pkt_types
                 {
                     BTM_TRACE_API("BTM_CreateSco -> (e)SCO Link for ACL handle 0x%04x, Desired Type %d",
                                     acl_handle, btm_cb.sco_cb.desired_sco_mode);
-
+                    if (interop_match_addr(INTEROP_DISABLE_SNIFF_POLICY_DURING_SCO,
+                                               (const bt_bdaddr_t *)&remote_bda)) {
+                        bta_dm_pm_set_sniff_policy_toggle(remote_bda, true);
+                    }
                     if ((btm_send_connect_request(acl_handle, p_setup)) != BTM_CMD_STARTED)
                         return (BTM_NO_RESOURCES);
 
@@ -967,12 +975,18 @@ void btm_sco_connected (UINT8 hci_status, BD_ADDR bda, UINT16 hci_handle,
                         BTM_TRACE_API("Role Change pending for HCI handle 0x%04x",hci_handle);
                         p->state = SCO_ST_PEND_ROLECHANGE;
                     }
-                    /* avoid calling disconnect callback because of sco creation race */
-                    else if (hci_status != HCI_ERR_LMP_ERR_TRANS_COLLISION)
-                    {
-                        p->state = SCO_ST_UNUSED;
-                        (*p->p_disc_cb)(xx);
-                    }
+
+                    /* call disconnect callback to allow SCO state machine move to proper state.
+                     * In sco creation race condition when remote rejects our sco request with
+                     * error LMP_ERR_TRANS_COLLISION and doesn't even send its request to us,
+                     * our SCO state machine remains stuck in SCO_ST_CONNECTING (BTA state machine
+                     * in SCO_OPENING_ST). We need to call SCO disconnect callback in such case
+                     * also to recover the SCO states. BTA SCO state will move to Listening after
+                     * recovery allowing further outgoing connections successfully. Any incoming
+                     * connection from remote will also be allowed.
+                     */
+                    p->state = SCO_ST_UNUSED;
+                    (*p->p_disc_cb)(xx);
                 }
                 else
                 {
@@ -1063,14 +1077,21 @@ UINT16  btm_find_scb_by_handle (UINT16 handle)
 tBTM_STATUS BTM_RemoveSco (UINT16 sco_inx)
 {
 #if (BTM_MAX_SCO_LINKS>0)
-    tSCO_CONN   *p = &btm_cb.sco_cb.sco_db[sco_inx];
+    tSCO_CONN   *p;
     UINT16       tempstate;
     tBTM_PM_STATE   state = BTM_PM_ST_INVALID;
 
     BTM_TRACE_DEBUG("%s", __func__);
 
     /* Validity check */
-    if ((sco_inx >= BTM_MAX_SCO_LINKS) || (p->state == SCO_ST_UNUSED))
+    if (sco_inx >= BTM_MAX_SCO_LINKS)
+        return (BTM_UNKNOWN_ADDR);
+
+    /* Fix for below Klockwork Issue
+     * Array 'btm_cb.sco_cb.sco_db' of size 3 may use index value(s) 0..USHRT_MAX-1 */
+    p = &btm_cb.sco_cb.sco_db[sco_inx];
+
+    if ((p == NULL) || (p->state == SCO_ST_UNUSED))
         return (BTM_UNKNOWN_ADDR);
 
     /* If no HCI handle, simply drop the connection and return */

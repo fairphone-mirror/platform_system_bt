@@ -392,12 +392,22 @@ typedef UINT8 tBTA_BLE_ADV_TX_POWER;
 /* advertising instance parameters */
 typedef struct
 {
-    UINT16                  adv_int_min;            /* minimum adv interval */
-    UINT16                  adv_int_max;            /* maximum adv interval */
-    tBTA_BLE_ADV_EVT        adv_type;               /* adv event type */
+    UINT32                  adv_int_min;            /* minimum adv interval */
+    UINT32                  adv_int_max;            /* maximum adv interval */
+    UINT16                  adv_type;               /* adv event type */
     tBTA_BLE_ADV_CHNL_MAP   channel_map;            /* adv channel map */
     tBTA_BLE_AFP            adv_filter_policy;      /* advertising filter policy */
     tBTA_BLE_ADV_TX_POWER   tx_power;               /* adv tx power */
+#if (defined BLE_EXTENDED_ADV_SUPPORT && (BLE_EXTENDED_ADV_SUPPORT == TRUE))
+    UINT8                   pri_phy;
+    UINT8                   sec_adv_max_skip;       /* max adv events skipped before AUX_ADV_IND is sent */
+    UINT8                   sec_adv_phy;            /* PHY for secondary channel */
+    UINT8                   adv_sid;
+    UINT8                   scan_req_notf_enb;      /* send scan req notifications from controller */
+    UINT16                  duration;               /* duration of adv */
+    UINT8                   max_ext_adv_evts;
+    UINT8                   frag_pref;
+#endif
 }tBTA_BLE_ADV_PARAMS;
 
 /* These are the fields returned in each device adv packet.  It
@@ -593,7 +603,8 @@ typedef UINT8 tBTA_SIG_STRENGTH_MASK;
 #define BTA_DM_HW_ERROR_EVT             26      /* BT Chip H/W error */
 #define BTA_DM_LE_FEATURES_READ         27      /* Cotroller specific LE features are read */
 #define BTA_DM_ENER_INFO_READ           28      /* Energy info read */
-#define BTA_DM_BLE_SC_OOB_REQ_EVT       29      /* SMP SC OOB request event */
+#define BTA_DM_LE_ADV_EXT_FEATURES_READ 29
+#define BTA_DM_BLE_SC_OOB_REQ_EVT       30      /* SMP SC OOB request event */
 typedef uint8_t tBTA_DM_SEC_EVT;
 
 /* Structure associated with BTA_DM_ENABLE_EVT */
@@ -726,6 +737,7 @@ typedef struct
     UINT8           fail_reason;        /* The HCI reason/error code for when success=FALSE */
     tBLE_ADDR_TYPE  addr_type;          /* Peer device address type */
     tBT_DEVICE_TYPE dev_type;
+    BOOLEAN         smp_over_br;        /* SMP pairing done over BR/EDR link CID 7 */
 } tBTA_DM_AUTH_CMPL;
 
 
@@ -905,6 +917,10 @@ typedef void (tBTA_DM_SEC_CBACK)(tBTA_DM_SEC_EVT event, tBTA_DM_SEC *p_data);
 #define BTA_BLE_MULTI_ADV_DISABLE_EVT       2
 #define BTA_BLE_MULTI_ADV_PARAM_EVT         3
 #define BTA_BLE_MULTI_ADV_DATA_EVT          4
+#if (defined BLE_EXTENDED_ADV_SUPPORT && (BLE_EXTENDED_ADV_SUPPORT == TRUE))
+#define BTA_BLE_EXTENDED_ADV_ENB_EVT        5
+#define BTA_BLE_EXTENDED_ADV_PARAM_EVT      6
+#endif
 
 typedef UINT8 tBTA_BLE_MULTI_ADV_EVT;
 
@@ -972,6 +988,12 @@ typedef struct
     tBTA_DM_BLE_PF_ADV_TRACK_ENTRIES num_of_tracking_entries;
 } tBTA_DM_BLE_PF_FILT_PARAMS;
 
+/* HCI RAW Command Callback */
+typedef tBTM_RAW_CMPL_CB        tBTA_RAW_CMPL_CBACK;
+
+/* Vendor Specific Command Callback */
+typedef tBTM_VSC_CMPL_CB        tBTA_VENDOR_CMPL_CBACK;
+
 /* Search callback events */
 #define BTA_DM_INQ_RES_EVT              0       /* Inquiry result for a peer device. */
 #define BTA_DM_INQ_CMPL_EVT             1       /* Inquiry complete. */
@@ -995,6 +1017,7 @@ typedef struct
     BOOLEAN         is_limited;             /* TRUE, if the limited inquiry bit is set in the CoD */
     INT8            rssi;                   /* The rssi value */
     UINT8           *p_eir;                 /* received EIR */
+    UINT16          adv_data_len;
 #if (BLE_INCLUDED == TRUE)
     UINT8               inq_result_type;
     UINT8               ble_addr_type;
@@ -1226,8 +1249,8 @@ typedef UINT8 tBTA_DM_PM_ACTION;
 #endif
 
 #ifndef BTA_DM_PM_SNIFF2_MAX
-#define BTA_DM_PM_SNIFF2_MAX     180
-#define BTA_DM_PM_SNIFF2_MIN     150
+#define BTA_DM_PM_SNIFF2_MAX     54
+#define BTA_DM_PM_SNIFF2_MIN     30
 #define BTA_DM_PM_SNIFF2_ATTEMPT 4
 #define BTA_DM_PM_SNIFF2_TIMEOUT 1
 #endif
@@ -1251,6 +1274,13 @@ typedef UINT8 tBTA_DM_PM_ACTION;
 #define BTA_DM_PM_SNIFF5_MIN     30
 #define BTA_DM_PM_SNIFF5_ATTEMPT 2
 #define BTA_DM_PM_SNIFF5_TIMEOUT 0
+#endif
+
+#ifndef BTA_DM_PM_SNIFF6_MAX
+#define BTA_DM_PM_SNIFF6_MAX     30
+#define BTA_DM_PM_SNIFF6_MIN     10
+#define BTA_DM_PM_SNIFF6_ATTEMPT 4
+#define BTA_DM_PM_SNIFF6_TIMEOUT 1
 #endif
 
 #ifndef BTA_DM_PM_PARK_MAX
@@ -1399,6 +1429,34 @@ extern void BTA_DmSetDeviceName(char *p_name);
 **
 *******************************************************************************/
 extern void BTA_DmSetVisibility(tBTA_DM_DISC disc_mode, tBTA_DM_CONN conn_mode, UINT8 pairable_mode, UINT8 conn_filter);
+
+/*******************************************************************************
+**
+** Function         BTA_DmHciRawCommand
+**
+** Description      This function sends the HCI RAW command
+**                  to the controller
+**
+**
+** Returns          tBTA_STATUS
+**
+*******************************************************************************/
+extern tBTA_STATUS BTA_DmHciRawCommand (UINT16 opcode, UINT8 param_len,UINT8 *p_param_buf, tBTA_RAW_CMPL_CBACK *p_cback);
+
+/*******************************************************************************
+**
+** Function         BTA_DmVendorSpecificCommand
+**
+** Description      This function sends the vendor specific command
+**                  to the controller
+**
+**
+** Returns          tBTA_STATUS
+**
+*******************************************************************************/
+extern tBTA_STATUS BTA_DmVendorSpecificCommand (UINT16 opcode,
+            UINT8 param_len,UINT8 *p_param_buf, tBTA_VENDOR_CMPL_CBACK *p_cback);
+
 
 /*******************************************************************************
 **
@@ -1844,8 +1902,9 @@ extern void BTA_DmSetBleConnScanParams(UINT32 scan_interval,
 ** Returns          void
 **
 *******************************************************************************/
-extern void BTA_DmSetBleScanParams(tGATT_IF client_if, UINT32 scan_interval,
-                                   UINT32 scan_window, tBLE_SCAN_MODE scan_mode,
+extern void BTA_DmSetBleScanParams(tGATT_IF client_if, UINT8 scan_phys, UINT32 scan_interval,
+                                   UINT32 scan_window, UINT16 scan_interval_coded,
+                                   UINT16 scan_window_coded, tBLE_SCAN_MODE scan_mode,
                                    tBLE_SCAN_PARAM_SETUP_CBACK scan_param_setup_status_cback);
 
 /*******************************************************************************
@@ -1967,7 +2026,7 @@ extern void BTA_DmSetEncryption(BD_ADDR bd_addr, tBTA_TRANSPORT transport,
 ** Returns          void
 **
 *******************************************************************************/
-extern void BTA_DmBleObserve(BOOLEAN start, UINT8 duration,
+extern void BTA_DmBleObserve(BOOLEAN start, UINT16 duration, UINT16 period,
                              tBTA_DM_SEARCH_CBACK *p_results_cb);
 
 
@@ -2090,7 +2149,7 @@ extern void BTA_BleUpdateAdvInstParam (UINT8 inst_id,
 **
 *******************************************************************************/
 extern void BTA_BleCfgAdvInstData (UINT8 inst_id, BOOLEAN is_scan_rsp,
-                                tBTA_BLE_AD_MASK data_mask, tBTA_BLE_ADV_DATA *p_data);
+                                tBTA_BLE_AD_MASK data_mask, UINT8 frag_pref, tBTA_BLE_ADV_DATA *p_data);
 
 /*******************************************************************************
 **
@@ -2133,6 +2192,30 @@ extern void BTA_DmBleUpdateConnectionParams(BD_ADDR bd_addr, UINT16 min_int,
 **
 *******************************************************************************/
 extern void BTA_DmBleSetDataLength(BD_ADDR remote_device, UINT16 tx_data_length);
+
+/*******************************************************************************
+**
+** Function         BTA_DmBleSetPhy
+**
+** Description      This function is to set Tx and Rx Phy for a connection
+**
+** Returns          void
+**
+*******************************************************************************/
+extern void BTA_DmBleSetPhy(BD_ADDR remote_device, UINT8 all_phy,
+                            UINT8 tx_phy, UINT8 rx_phy, UINT16 phy_options);
+
+/*******************************************************************************
+**
+** Function         BTA_DmBleSetDefaultPhy
+**
+** Description      This function is to set default Tx and Rx Phy
+**
+** Returns          void
+**
+*******************************************************************************/
+extern void BTA_DmBleSetDefaultPhy(UINT8 all_phy,
+                            UINT8 tx_phy, UINT8 rx_phy);
 
 /*******************************************************************************
 **

@@ -23,6 +23,7 @@
  ******************************************************************************/
 #include "bt_target.h"
 #include "bt_utils.h"
+#include "stack_config.h"
 
 #if BLE_INCLUDED == TRUE
     #include <string.h>
@@ -1287,6 +1288,7 @@ void gatt_rsp_timeout(void *data)
 
     GATT_TRACE_WARNING("%s disconnecting...", __func__);
     gatt_disconnect (p_clcb->p_tcb);
+    GENERATE_VENDOR_LOGS();
 }
 
 /*******************************************************************************
@@ -2840,12 +2842,18 @@ BOOLEAN gatt_update_listen_mode(void)
 
         if (listening != GATT_LISTEN_TO_NONE)
         {
-            connectability |= BTM_BLE_CONNECTABLE;
+           GATT_TRACE_DEBUG ("connectability =%d\n", connectability);
+           connectability |= BTM_BLE_CONNECTABLE;
         }
         else
         {
             if ((connectability & BTM_BLE_CONNECTABLE) == 0)
-            connectability &= ~BTM_BLE_CONNECTABLE;
+            {
+               if (stack_config_get_interface()->get_pts_le_nonconn_adv_enabled())
+                  connectability = BTM_BLE_ADV_STOP;
+               else
+                  connectability &= ~BTM_BLE_CONNECTABLE;
+            }
         }
         /* turning on the adv now */
         btm_ble_set_connectability(connectability);

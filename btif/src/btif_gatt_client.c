@@ -117,6 +117,10 @@ typedef enum {
 #define ENABLE_BATCH_SCAN 1
 #define DISABLE_BATCH_SCAN 0
 
+#define SCAN_PHY_LE_1M    1
+#define SCAN_PHY_LE_CODED 4
+#define SCAN_PHY_LE_1M_CODED 5
+
 /*******************************************************************************
 **  Local type definitions
 ********************************************************************************/
@@ -199,9 +203,17 @@ typedef struct
     uint8_t     start;
     uint8_t     has_mask;
     int8_t      rssi;
+    uint8_t     scan_phys;
+    uint16_t    scan_interval_coded;
+    uint16_t    scan_window_coded;
+
+    uint16_t    duration;
+    uint16_t    period;
+
     uint8_t     flag;
     tBT_DEVICE_TYPE device_type;
     btgatt_transport_t transport;
+    UINT16      adv_data_len;
 } __attribute__((packed)) btif_gattc_cb_t;
 
 typedef struct
@@ -422,12 +434,12 @@ static void btif_gattc_update_properties ( btif_gattc_cb_t *p_btif_cb )
     bt_bdname_t bdname;
 
     p_eir_remote_name = BTM_CheckEirData(p_btif_cb->value,
-                                         BTM_EIR_COMPLETE_LOCAL_NAME_TYPE, &remote_name_len);
+                                         BTM_EIR_COMPLETE_LOCAL_NAME_TYPE, &remote_name_len, p_btif_cb->adv_data_len);
 
     if (p_eir_remote_name == NULL)
     {
         p_eir_remote_name = BTM_CheckEirData(p_btif_cb->value,
-                                BT_EIR_SHORTENED_LOCAL_NAME_TYPE, &remote_name_len);
+                                BT_EIR_SHORTENED_LOCAL_NAME_TYPE, &remote_name_len, p_btif_cb->adv_data_len);
     }
 
     if (p_eir_remote_name)
@@ -554,7 +566,9 @@ static void btif_gattc_upstreams_evt(uint16_t event, char* p_param)
             }
 
             if (p_data->open.status == BTA_GATT_OK)
-                btif_gatt_check_encrypted_link(p_data->open.remote_bda, p_data->open.transport);
+#if (!defined(BTA_SKIP_BLE_START_ENCRYPTION) || BTA_SKIP_BLE_START_ENCRYPTION == FALSE)
+                btif_gatt_check_encrypted_link(p_data->open.remote_bda,p_data->open.transport);
+#endif
             break;
         }
 
@@ -584,12 +598,12 @@ static void btif_gattc_upstreams_evt(uint16_t event, char* p_param)
             bt_property_t properties;
 
             p_eir_remote_name = BTM_CheckEirData(p_btif_cb->value,
-                                         BTM_EIR_COMPLETE_LOCAL_NAME_TYPE, &remote_name_len);
+                                                     BTM_EIR_COMPLETE_LOCAL_NAME_TYPE, &remote_name_len, p_btif_cb->adv_data_len);
 
             if (p_eir_remote_name == NULL)
             {
                 p_eir_remote_name = BTM_CheckEirData(p_btif_cb->value,
-                                BT_EIR_SHORTENED_LOCAL_NAME_TYPE, &remote_name_len);
+                                BT_EIR_SHORTENED_LOCAL_NAME_TYPE, &remote_name_len, p_btif_cb->adv_data_len);
             }
 
             if ((p_btif_cb->addr_type != BLE_ADDR_RANDOM) || (p_eir_remote_name))
@@ -664,6 +678,31 @@ static void btif_gattc_upstreams_evt(uint16_t event, char* p_param)
                                       btif_multi_adv_stop_cb : NULL);
             break;
         }
+
+#if (defined BLE_EXTENDED_ADV_SUPPORT && (BLE_EXTENDED_ADV_SUPPORT == TRUE))
+        case BTA_GATTC_EXTENDED_ADV_ENB_EVT:
+        {
+            btif_gattc_cb_t *p_btif_cb = (btif_gattc_cb_t*) p_param;
+            if (0xFF != p_btif_cb->inst_id)
+                btif_multi_adv_add_instid_map(p_btif_cb->client_if, p_btif_cb->inst_id, false);
+            HAL_CBACK(bt_gatt_callbacks, client->multi_adv_enable_cb
+                    , p_btif_cb->client_if
+                    , p_btif_cb->status
+                );
+            break;
+        }
+
+        case BTA_GATTC_EXTENDED_ADV_UPD_EVT:
+        {
+            btif_gattc_cb_t *p_btif_cb = (btif_gattc_cb_t*) p_param;
+            HAL_CBACK(bt_gatt_callbacks, client->multi_adv_update_cb
+                , p_btif_cb->client_if
+                , p_btif_cb->status
+            );
+            break;
+        }
+
+#endif
 
         case BTA_GATTC_MULT_ADV_DATA_EVT:
          {
@@ -862,6 +901,16 @@ static void bta_gattc_multi_adv_cback(tBTA_BLE_MULTI_ADV_EVT event, UINT8 inst_i
             upevt = BTA_GATTC_MULT_ADV_DATA_EVT;
             break;
 
+#if (defined BLE_EXTENDED_ADV_SUPPORT && (BLE_EXTENDED_ADV_SUPPORT == TRUE))
+        case BTA_BLE_EXTENDED_ADV_ENB_EVT:
+            upevt = BTA_GATTC_EXTENDED_ADV_ENB_EVT;
+            break;
+
+        case BTA_BLE_EXTENDED_ADV_PARAM_EVT:
+            upevt = BTA_GATTC_EXTENDED_ADV_UPD_EVT;
+            break;
+#endif
+
         default:
             return;
     }
@@ -989,11 +1038,14 @@ static void bta_scan_results_cb (tBTA_DM_SEARCH_EVT event, tBTA_DM_SEARCH *p_dat
             btif_cb.rssi = p_data->inq_res.rssi;
             btif_cb.addr_type = p_data->inq_res.ble_addr_type;
             btif_cb.flag = p_data->inq_res.flag;
+            btif_cb.adv_data_len = p_data->inq_res.adv_data_len;
+
+            memset(&btif_cb.value[0], 0, BTGATT_MAX_ATTR_LEN);
             if (p_data->inq_res.p_eir)
             {
-                memcpy(btif_cb.value, p_data->inq_res.p_eir, 62);
+                memcpy(btif_cb.value, p_data->inq_res.p_eir, p_data->inq_res.adv_data_len);
                 if (BTM_CheckEirData(p_data->inq_res.p_eir, BTM_EIR_COMPLETE_LOCAL_NAME_TYPE,
-                                      &len))
+                                                      &len, p_data->inq_res.adv_data_len))
                 {
                     p_data->inq_res.remt_name_not_required  = TRUE;
                 }
@@ -1115,6 +1167,10 @@ static void btgattc_handle_event(uint16_t event, char* p_param)
     tBT_UUID                   uuid;
     tBTA_GATT_UNFMT            descr_val;
 
+    if (!btif_is_enabled()) {
+       LOG_ERROR(LOG_TAG,"%s: bluetooth adapter not enabled",__FUNCTION__);
+       return;
+    }
     btif_gattc_cb_t* p_cb = (btif_gattc_cb_t*) p_param;
     if (!p_cb) return;
 
@@ -1136,11 +1192,11 @@ static void btgattc_handle_event(uint16_t event, char* p_param)
 
         case BTIF_GATTC_SCAN_START:
             btif_gattc_init_dev_cb();
-            BTA_DmBleObserve(TRUE, 0, bta_scan_results_cb);
+            BTA_DmBleObserve(TRUE, 0, 0, bta_scan_results_cb);
             break;
 
         case BTIF_GATTC_SCAN_STOP:
-            BTA_DmBleObserve(FALSE, 0, 0);
+            BTA_DmBleObserve(FALSE, 0, 0, 0);
             break;
 
         case BTIF_GATTC_OPEN:
@@ -1341,7 +1397,7 @@ static void btgattc_handle_event(uint16_t event, char* p_param)
                     cond.srvc_uuid.p_uuid_mask = NULL;
                     if (p_adv_filt_cb->has_mask)
                     {
-                        btif_to_bta_uuid_mask(&uuid_mask, &p_adv_filt_cb->uuid_mask);
+                        btif_to_bta_uuid_mask(&uuid_mask, &p_adv_filt_cb->uuid_mask, &p_adv_filt_cb->uuid);
                         cond.srvc_uuid.p_uuid_mask = &uuid_mask;
                     }
                     BTA_DmBleCfgFilterCondition(p_adv_filt_cb->action,
@@ -1516,10 +1572,12 @@ static void btgattc_handle_event(uint16_t event, char* p_param)
             {
                 btgatt_multi_adv_common_data *p_multi_adv_data_cb =
                     btif_obtain_multi_adv_data_cb();
+                p_multi_adv_data_cb->inst_cb[cbindex].frag_preference = p_adv_data->frag_preference;
                 BTA_BleCfgAdvInstData(
                     (UINT8)inst_id,
                     p_adv_data->set_scan_rsp,
                     p_multi_adv_data_cb->inst_cb[cbindex].mask,
+                    p_multi_adv_data_cb->inst_cb[cbindex].frag_preference,
                     &p_multi_adv_data_cb->inst_cb[cbindex].data);
             }
             else
@@ -1565,7 +1623,8 @@ static void btgattc_handle_event(uint16_t event, char* p_param)
 
         case BTIF_GATTC_SET_SCAN_PARAMS:
         {
-            BTA_DmSetBleScanParams(p_cb->client_if, p_cb->scan_interval, p_cb->scan_window,
+            BTA_DmSetBleScanParams(p_cb->client_if, p_cb->scan_phys, p_cb->scan_interval, p_cb->scan_window,
+                                   p_cb->scan_interval_coded, p_cb->scan_window_coded,
                                    BTM_BLE_SCAN_MODE_ACTI, bta_scan_param_setup_cb);
             break;
         }
@@ -1637,6 +1696,12 @@ static bt_status_t btif_gattc_scan( bool start )
 {
     CHECK_BTGATT_INIT();
     btif_gattc_cb_t btif_cb;
+
+#if (defined BLE_EXTENDED_ADV_SUPPORT && (BLE_EXTENDED_ADV_SUPPORT == TRUE))
+    btif_cb.duration = 0;
+    btif_cb.period = 0;
+#endif
+
     return btif_transfer_context(btgattc_handle_event, start ? BTIF_GATTC_SCAN_START : BTIF_GATTC_SCAN_STOP,
                                  (char*) &btif_cb, sizeof(btif_gattc_cb_t), NULL);
 }
@@ -1989,9 +2054,23 @@ static bt_status_t btif_gattc_set_scan_parameters(int client_if, int scan_interv
 {
     CHECK_BTGATT_INIT();
     btif_gattc_cb_t btif_cb;
+
+    memset(&btif_cb, 0, sizeof(btif_gattc_cb_t));
+
     btif_cb.client_if = client_if;
     btif_cb.scan_interval = scan_interval;
     btif_cb.scan_window = scan_window;
+
+#if (defined BLE_EXTENDED_ADV_SUPPORT && (BLE_EXTENDED_ADV_SUPPORT == TRUE))
+    btif_cb.scan_phys = 0x01;/*LE 1M*/
+    btif_cb.scan_interval_coded = 0;
+    btif_cb.scan_window_coded = 0;
+
+    BTIF_TRACE_DEBUG("btif_gattc_set_scan_parameters ::scan_phys=%d scan_interval=%d scan_window= %d "
+                    "scan_interval_coded= %d scan_window_coded=%d",btif_cb.scan_phys,btif_cb.scan_interval,
+                    btif_cb.scan_window, btif_cb.scan_interval_coded, btif_cb.scan_window_coded);
+#endif
+
     return btif_transfer_context(btgattc_handle_event, BTIF_GATTC_SET_SCAN_PARAMS,
                                  (char*) &btif_cb, sizeof(btif_gattc_cb_t), NULL);
 }
@@ -2021,6 +2100,9 @@ static bt_status_t btif_gattc_multi_adv_enable(int client_if, int min_interval, 
     adv_cb.param.channel_map = chnl_map;
     adv_cb.param.adv_filter_policy = 0;
     adv_cb.param.tx_power = tx_power;
+#if (defined BLE_EXTENDED_ADV_SUPPORT && (BLE_EXTENDED_ADV_SUPPORT == TRUE))
+    adv_cb.param.duration = timeout_s;
+#endif
     adv_cb.timeout_s = timeout_s;
     return btif_transfer_context(btgattc_handle_event, BTIF_GATTC_ADV_INSTANCE_ENABLE,
                              (char*) &adv_cb, sizeof(btgatt_multi_adv_inst_cb), NULL);
@@ -2040,6 +2122,9 @@ static bt_status_t btif_gattc_multi_adv_update(int client_if, int min_interval, 
     adv_cb.param.channel_map = chnl_map;
     adv_cb.param.adv_filter_policy = 0;
     adv_cb.param.tx_power = tx_power;
+#if (defined BLE_EXTENDED_ADV_SUPPORT && (BLE_EXTENDED_ADV_SUPPORT == TRUE))
+    adv_cb.param.duration = timeout_s;
+#endif
     adv_cb.timeout_s = timeout_s;
     return btif_transfer_context(btgattc_handle_event, BTIF_GATTC_ADV_INSTANCE_UPDATE,
                          (char*) &adv_cb, sizeof(btgatt_multi_adv_inst_cb), NULL);
@@ -2062,6 +2147,10 @@ static bt_status_t btif_gattc_multi_adv_setdata(int client_if, bool set_scan_rsp
     btif_gattc_adv_data_packager(client_if, set_scan_rsp, include_name, incl_txpower,
         min_interval, max_interval, appearance, manufacturer_len, manufacturer_data,
         service_data_len, service_data, service_uuid_len, service_uuid, &multi_adv_data_inst);
+
+#if (defined BLE_EXTENDED_ADV_SUPPORT && (BLE_EXTENDED_ADV_SUPPORT == TRUE))
+    multi_adv_data_inst.frag_preference = 0;
+#endif
 
     bt_status_t status = btif_transfer_context(
         btgattc_handle_event, BTIF_GATTC_ADV_INSTANCE_SET_DATA,

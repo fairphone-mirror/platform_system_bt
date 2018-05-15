@@ -57,6 +57,7 @@ LOCAL_SRC_FILES:= \
     ./av/bta_av_cfg.c \
     ./av/bta_av_ssm.c \
     ./av/bta_av_sbc.c \
+    ./av/bta_av_aac.c \
     ./ar/bta_ar.c \
     ./hl/bta_hl_act.c \
     ./hl/bta_hl_api.c \
@@ -96,6 +97,14 @@ LOCAL_C_INCLUDES+= . \
                    $(LOCAL_PATH)/../vnd/include \
                    $(LOCAL_PATH)/../utils/include \
                    $(bluetooth_C_INCLUDES)
+
+ifneq ($(TARGET_SUPPORTS_WEARABLES),true)
+LOCAL_C_INCLUDES+= . \
+                   vendor/qcom/opensource/bluetooth/system_bt_ext
+else
+LOCAL_C_INCLUDES+= . \
+                   device/qcom/msm8909w/opensource/bluetooth/system_bt_ext
+endif
 
 LOCAL_CFLAGS += $(bluetooth_CFLAGS) -DBUILDCFG
 LOCAL_CONLYFLAGS += $(bluetooth_CONLYFLAGS)

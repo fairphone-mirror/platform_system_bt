@@ -87,6 +87,11 @@ typedef struct {
     uint8_t *resolving_list_size_ptr
   );
 
+  void (*parse_ble_read_adv_ext_size_response) (
+    BT_HDR *response,
+    uint8_t *ble_adv_ext_size
+  );
+
   void (*parse_ble_read_suggested_default_data_length_response)(
     BT_HDR *response,
     uint16_t *ble_default_packet_length_ptr
@@ -95,6 +100,10 @@ typedef struct {
   void (*parse_read_local_supported_codecs_response)(
     BT_HDR *response,
     uint8_t *number_of_local_supported_codecs, uint8_t *local_supported_codecs);
+
+  void (*parse_ble_read_offload_features_response)(
+    BT_HDR *response,
+    bool *ble_offload_features_supported);
 
 } hci_packet_parser_t;
 

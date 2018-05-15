@@ -65,7 +65,15 @@ btifCommonSrc += \
   src/btif_storage.c \
   src/btif_uid.c \
   src/btif_util.c \
-  src/stack_manager.c
+  src/stack_manager.c \
+  src/btif_stack_log.c \
+  src/btif_rfcomm.c \
+  src/btif_mcap.c \
+  src/btif_l2cap.c \
+  src/btif_vendor.c \
+  src/btif_gatt_qual.c \
+  src/btif_gap.c \
+  src/btif_smp.c
 
 # Callouts
 btifCommonSrc += \
@@ -109,7 +117,18 @@ btifCommonIncludes := \
   $(LOCAL_PATH)/../utils/include \
   $(bluetooth_C_INCLUDES) \
   external/tinyxml2 \
-  external/zlib
+  external/zlib \
+  $(call include-path-for, audio-utils)
+
+ifneq ($(TARGET_SUPPORTS_WEARABLES),true)
+btifCommonIncludes += \
+   vendor/qcom/opensource/bluetooth/hal/include \
+   vendor/qcom/opensource/bluetooth/system_bt_ext
+else
+btifCommonIncludes += \
+   device/qcom/msm8909w/opensource/bluetooth/hal/include \
+   device/qcom/msm8909w/opensource/bluetooth/system_bt_ext
+endif
 
 # libbtif static library for target
 # ========================================================
@@ -126,6 +145,7 @@ LOCAL_CFLAGS += $(bluetooth_CFLAGS) -DBUILDCFG
 LOCAL_CONLYFLAGS += $(bluetooth_CONLYFLAGS)
 LOCAL_CPPFLAGS += $(bluetooth_CPPFLAGS)
 
+
 include $(BUILD_STATIC_LIBRARY)
 
 # btif unit tests for target
@@ -134,7 +154,7 @@ include $(CLEAR_VARS)
 LOCAL_C_INCLUDES := $(btifCommonIncludes)
 LOCAL_SRC_FILES := $(btifTestSrc)
 LOCAL_SHARED_LIBRARIES += liblog libhardware libhardware_legacy libcutils
-LOCAL_STATIC_LIBRARIES += libbtcore libbtif libosi
+LOCAL_STATIC_LIBRARIES += libbtcore libbtif libosi libbtdevice
 LOCAL_MODULE_TAGS := optional
 LOCAL_MODULE := net_test_btif
 

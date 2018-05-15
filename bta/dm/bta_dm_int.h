@@ -98,6 +98,8 @@ enum
     BTA_DM_API_BLE_SET_SCAN_RSP_EVT,
     BTA_DM_API_BLE_BROADCAST_EVT,
     BTA_DM_API_SET_DATA_LENGTH_EVT,
+    BTA_DM_API_SET_BLE_PHY_EVT,
+    BTA_DM_API_SET_DEFAULT_BLE_PHY_EVT,
 
 #if BLE_ANDROID_CONTROLLER_SCAN_FILTER == TRUE
     BTA_DM_API_CFG_FILTER_COND_EVT,
@@ -122,6 +124,8 @@ enum
     BTA_DM_API_EXECUTE_CBACK_EVT,
     BTA_DM_API_REMOVE_ALL_ACL_EVT,
     BTA_DM_API_REMOVE_DEVICE_EVT,
+    BTA_DM_API_HCI_RAW_COMMAND_EVT,
+    BTA_DM_API_VENDOR_SPECIFIC_COMMAND_EVT,
     BTA_DM_MAX_EVT
 };
 
@@ -166,6 +170,26 @@ typedef struct
     UINT8           pair_mode;
     UINT8           conn_paired_only;
 } tBTA_DM_API_SET_VISIBILITY;
+
+/* data type for BTA_DM_API_HCI_RAW_COMMAND_EVT */
+typedef struct
+{
+    BT_HDR              hdr;
+    UINT16              opcode;
+    UINT8               param_len;
+    UINT8               *p_param_buf;
+    tBTA_RAW_CMPL_CBACK *p_cback;
+} tBTA_DM_API_RAW_COMMAND;
+
+/* data type for BTA_DM_API_VENDOR_SPECIFIC_COMMAND_EVT */
+typedef struct
+{
+    BT_HDR              hdr;
+    UINT16              opcode;
+    UINT8               param_len;
+    UINT8               *p_param_buf;
+    tBTA_VENDOR_CMPL_CBACK *p_cback;
+} tBTA_DM_API_VENDOR_SPECIFIC_COMMAND;
 
 enum
 {
@@ -458,8 +482,11 @@ typedef struct
 {
     BT_HDR hdr;
     tBTA_GATTC_IF client_if;
+    UINT8  scan_phys;
     UINT32 scan_int;
     UINT32 scan_window;
+    UINT16 scan_int_coded;
+    UINT16 scan_window_coded;
     tBLE_SCAN_MODE scan_mode;
     tBLE_SCAN_PARAM_SETUP_CBACK scan_param_setup_cback;
 }tBTA_DM_API_BLE_SCAN_PARAMS;
@@ -478,6 +505,7 @@ typedef struct
     BT_HDR                  hdr;
     BOOLEAN                 start;
     UINT16                  duration;
+    UINT16                  period;
     tBTA_DM_SEARCH_CBACK * p_cback;
 }tBTA_DM_API_BLE_OBSERVE;
 
@@ -487,6 +515,24 @@ typedef struct
     BD_ADDR     remote_bda;
     UINT16      tx_data_length;
 }tBTA_DM_API_BLE_SET_DATA_LENGTH;
+
+typedef struct
+{
+    BT_HDR      hdr;
+    BD_ADDR     remote_bda;
+    UINT8       all_phy;
+    UINT8       tx_phy;
+    UINT8       rx_phy;
+    UINT16      phy_options;
+}tBTA_DM_API_BLE_SET_PHY;
+
+typedef struct
+{
+    BT_HDR      hdr;
+    UINT8       all_phy;
+    UINT8       tx_phy;
+    UINT8       rx_phy;
+}tBTA_DM_API_BLE_SET_DEFAULT_PHY;
 
 /* set adv parameter for BLE advertising */
 typedef struct
@@ -527,6 +573,7 @@ typedef struct
     BOOLEAN                 is_scan_rsp;
     tBTA_BLE_AD_MASK        data_mask;
     tBTA_BLE_ADV_DATA       data;
+    UINT8                   frag_pref;
 }tBTA_DM_API_BLE_MULTI_ADV_DATA;
 
 typedef struct
@@ -724,6 +771,8 @@ typedef union
 #endif
     tBTA_DM_API_UPDATE_CONN_PARAM       ble_update_conn_params;
     tBTA_DM_API_BLE_SET_DATA_LENGTH     ble_set_data_length;
+    tBTA_DM_API_BLE_SET_PHY             ble_set_phy;
+    tBTA_DM_API_BLE_SET_DEFAULT_PHY     ble_set_default_phy;
 
     tBTA_DM_API_BLE_MULTI_ADV_ENB       ble_multi_adv_enb;
     tBTA_DM_API_BLE_MULTI_ADV_PARAM     ble_multi_adv_param;
@@ -740,11 +789,16 @@ typedef union
 
     tBTA_DM_API_REMOVE_ACL              remove_acl;
     tBTA_DM_API_REMOVE_ALL_ACL          remove_all_acl;
-
+    tBTA_DM_API_RAW_COMMAND             btc_command;
+    tBTA_DM_API_VENDOR_SPECIFIC_COMMAND vendor_command;
 } tBTA_DM_MSG;
 
-
+#ifndef MAX_ACL_CONNECTIONS
 #define BTA_DM_NUM_PEER_DEVICE 7
+#else
+#define BTA_DM_NUM_PEER_DEVICE  MAX_ACL_CONNECTIONS
+#endif
+
 
 #define BTA_DM_NOT_CONNECTED  0
 #define BTA_DM_CONNECTED      1
@@ -885,6 +939,10 @@ typedef struct
     BD_ADDR                     pin_bd_addr;
     DEV_CLASS                   pin_dev_class;
     tBTA_DM_SEC_EVT             pin_evt;
+    tBTA_IO_CAP                 loc_io_caps;    /* IO Capabilities of local device */
+    tBTA_IO_CAP                 rmt_io_caps;    /* IO Capabilities of remote device */
+    tBTA_AUTH_REQ               loc_auth_req;   /* Authentication required for local device */
+    tBTA_AUTH_REQ               rmt_auth_req;
     UINT32          num_val;        /* the numeric value for comparison. If just_works, do not show this number to UI */
     BOOLEAN         just_works;     /* TRUE, if "Just Works" association model */
 #if ( BTA_EIR_CANNED_UUID_LIST != TRUE )
@@ -1115,6 +1173,8 @@ extern void bta_dm_ble_set_adv_config (tBTA_DM_MSG *p_data);
 extern void bta_dm_ble_set_scan_rsp (tBTA_DM_MSG *p_data);
 extern void bta_dm_ble_broadcast (tBTA_DM_MSG *p_data);
 extern void bta_dm_ble_set_data_length(tBTA_DM_MSG *p_data);
+extern void bta_dm_ble_set_phy(tBTA_DM_MSG *p_data);
+extern void bta_dm_ble_set_default_phy(tBTA_DM_MSG *p_data);
 
 #if BLE_ANDROID_CONTROLLER_SCAN_FILTER == TRUE
 extern void bta_dm_cfg_filter_cond (tBTA_DM_MSG *p_data);
@@ -1175,4 +1235,5 @@ extern void bta_dm_execute_callback(tBTA_DM_MSG *p_data);
 
 
 extern void bta_dm_remove_all_acl(tBTA_DM_MSG *p_data);
+extern void bta_dm_hci_raw_command(tBTA_DM_MSG *p_data);
 #endif /* BTA_DM_INT_H */

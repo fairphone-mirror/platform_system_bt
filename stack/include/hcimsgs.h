@@ -494,6 +494,10 @@ extern BOOLEAN btsnd_hcic_delete_stored_key (BD_ADDR bd_addr, BOOLEAN delete_all
 #define HCI_DELETE_KEY_ALL_FLAG_OFF     6
                                                                 /* Delete Stored Key */
 
+extern BOOLEAN btsnd_hcic_reset(UINT8 local_controller_id);    /* Reset */
+
+#define HCIC_PARAM_SIZE_RESET           0                       /* Reset */
+
                                                                 /* Change Local Name */
 extern BOOLEAN btsnd_hcic_change_name(BD_NAME name);
 
@@ -516,6 +520,8 @@ extern BOOLEAN btsnd_hcic_change_name(BD_NAME name);
 #define HCIC_PARAM_SIZE_WRITE_PARAM3     3
 
 #define HCIC_WRITE_PARAM3_PARAM_OFF      0
+
+#define HCIC_PARAM_SIZE_WRITE_PARAM4     4
 
 #define HCIC_PARAM_SIZE_SET_AFH_CHANNELS    10
 
@@ -629,6 +635,8 @@ extern BOOLEAN btsnd_hcic_write_inquiry_mode(UINT8 type);              /* Write 
 #define HCID_HEADER_SIZE      4
 
 #define HCID_GET_SCO_LEN(p)  (*((UINT8 *)((p) + 1) + p->offset + 2))
+extern void btsnd_hcic_raw_cmd (void *buffer, UINT16 opcode, UINT8 len,
+                                 UINT8 *p_data, void *p_cmd_cplt_cback);
 
 extern void btsnd_hcic_vendor_spec_cmd (void *buffer, UINT16 opcode,
                                         UINT8 len, UINT8 *p_data,
@@ -650,8 +658,13 @@ extern void btsnd_hcic_vendor_spec_cmd (void *buffer, UINT16 opcode,
 #define HCIC_PARAM_SIZE_WRITE_ADV_ENABLE        1
 #define HCIC_PARAM_SIZE_BLE_WRITE_SCAN_PARAM    7
 #define HCIC_PARAM_SIZE_BLE_WRITE_SCAN_ENABLE   2
+
+#define HCIC_PARAM_SIZE_BLE_WRITE_EXT_SCAN_PARAM    8
+#define HCIC_PARAM_SIZE_BLE_WRITE_EXT_SCAN_ENABLE   6
+
 #define HCIC_PARAM_SIZE_BLE_CREATE_LL_CONN      25
 #define HCIC_PARAM_SIZE_BLE_CREATE_CONN_CANCEL  0
+#define HCIC_PARAM_SIZE_BLE_EXT_CREATE_LL_CONN  26
 #define HCIC_PARAM_SIZE_CLEAR_WHITE_LIST        0
 #define HCIC_PARAM_SIZE_ADD_WHITE_LIST          7
 #define HCIC_PARAM_SIZE_REMOVE_WHITE_LIST       7
@@ -673,6 +686,7 @@ extern void btsnd_hcic_vendor_spec_cmd (void *buffer, UINT16 opcode,
 
 #define HCIC_PARAM_SIZE_BLE_ADD_DEV_RESOLVING_LIST      (7 + HCIC_BLE_IRK_SIZE * 2)
 #define HCIC_PARAM_SIZE_BLE_RM_DEV_RESOLVING_LIST       7
+#define HCIC_PARAM_SIZE_BLE_SET_PRIVACY_MODE            8
 #define HCIC_PARAM_SIZE_BLE_CLEAR_RESOLVING_LIST        0
 #define HCIC_PARAM_SIZE_BLE_READ_RESOLVING_LIST_SIZE    0
 #define HCIC_PARAM_SIZE_BLE_READ_RESOLVABLE_ADDR_PEER   7
@@ -681,6 +695,18 @@ extern void btsnd_hcic_vendor_spec_cmd (void *buffer, UINT16 opcode,
 #define HCIC_PARAM_SIZE_BLE_SET_RAND_PRIV_ADDR_TIMOUT   2
 #define HCIC_PARAM_SIZE_BLE_SET_DATA_LENGTH             6
 #define HCIC_PARAM_SIZE_BLE_WRITE_EXTENDED_SCAN_PARAM  11
+#define HCIC_PARAM_SIZE_BLE_WRITE_DEFAULT_PHY          3
+#define HCIC_PARAM_SIZE_BLE_WRITE_PHY                  7
+
+#define HCIC_PARAM_SIZE_BLE_WRITE_EXTENDED_ADV_PARAMS  25
+#define HCIC_PARAM_SIZE_BLE_WRITE_EXTENDED_ADV_DATA    251
+#define HCIC_PARAM_SIZE_BLE_WRITE_EXTENDED_SCAN_RSP    251
+#define HCIC_PARAM_SIZE_WRITE_EXTENDED_ADV_ENABLE      2
+#define HCIC_PARAM_SIZE_WRITE_EXTENDED_ADV_RPA         7
+
+#define HCIC_SCAN_PHY_LE_1M         1
+#define HCIC_SCAN_PHY_LE_CODED      4
+#define HCIC_SCAN_PHY_LE_1M_CODED   5
 
 /* ULP HCI command */
 extern BOOLEAN btsnd_hcic_ble_set_evt_mask (BT_EVENT_MASK event_mask);
@@ -756,8 +782,14 @@ extern BOOLEAN btsnd_hcic_ble_read_host_supported (void);
 
 extern BOOLEAN btsnd_hcic_ble_receiver_test(UINT8 rx_freq);
 
+extern BOOLEAN btsnd_hcic_ble_enh_receiver_test(UINT8 rx_freq, UINT8 phy, UINT8 mod_index);
+
 extern BOOLEAN btsnd_hcic_ble_transmitter_test(UINT8 tx_freq, UINT8 test_data_len,
                                                UINT8 payload);
+
+extern BOOLEAN btsnd_hcic_ble_enh_transmitter_test(UINT8 tx_freq, UINT8 test_data_len,
+                                               UINT8 payload, UINT8 phy);
+
 extern BOOLEAN btsnd_hcic_ble_test_end(void);
 
 #if (defined BLE_LLT_INCLUDED) && (BLE_LLT_INCLUDED == TRUE)
@@ -784,6 +816,8 @@ extern BOOLEAN btsnd_hcic_ble_add_device_resolving_list (UINT8 addr_type_peer,
 extern BOOLEAN btsnd_hcic_ble_rm_device_resolving_list (UINT8 addr_type_peer,
                                                                 BD_ADDR bda_peer);
 
+extern BOOLEAN btsnd_hcic_ble_set_privacy_mode (UINT8 addr_type_peer, BD_ADDR bda_peer, UINT8 privacy_type);
+
 extern BOOLEAN btsnd_hcic_ble_clear_resolving_list (void);
 
 extern BOOLEAN btsnd_hcic_ble_read_resolvable_addr_peer (UINT8 addr_type_peer,
@@ -795,6 +829,54 @@ extern BOOLEAN btsnd_hcic_ble_read_resolvable_addr_local (UINT8 addr_type_peer,
 extern BOOLEAN btsnd_hcic_ble_set_addr_resolution_enable (UINT8 addr_resolution_enable);
 
 extern BOOLEAN btsnd_hcic_ble_set_rand_priv_addr_timeout (UINT16 rpa_timout);
+
+extern BOOLEAN btsnd_hcic_ble_set_default_data_rate(UINT8 all_phy, UINT8 tx_phy, UINT8 rx_phy);
+
+extern BOOLEAN btsnd_hcic_ble_set_data_rate(UINT16 handle, UINT8 all_phy, UINT8 tx_phy,
+                                            UINT8 rx_phy, UINT16 phy_options);
+
+#if (defined BLE_EXTENDED_ADV_SUPPORT && (BLE_EXTENDED_ADV_SUPPORT == TRUE))
+extern BOOLEAN btsnd_hcic_ble_set_extended_adv_params (UINT8 set_id, UINT16 event_properties,
+                                              UINT32 adv_int_min, UINT32 adv_int_max,
+                                              UINT8 channel_map, UINT8 addr_type_own,
+                                              UINT8 addr_type_dir, BD_ADDR direct_bda,
+                                              UINT8 adv_filter_policy, UINT8 adv_tx_power,
+                                              UINT8 primary_adv_phy, UINT8 secondary_max_skip,
+                                              UINT8 secondary_adv_phy, UINT8 advertising_sid,
+                                              UINT8 scan_req_not_enb);
+
+extern BOOLEAN btsnd_hcic_ble_set_extended_adv_data (UINT8 set_id, UINT8 operation, UINT8 fragment_pref,
+                                                     UINT8 data_len, UINT8 *p_data);
+
+extern BOOLEAN btsnd_hcic_ble_set_extended_scan_rsp_data (UINT8 set_id, UINT8 operation, UINT8 fragement_pref,
+                                                          UINT8 data_len, UINT8 *p_scan_rsp);
+
+extern BOOLEAN btsnd_hcic_ble_set_extended_adv_enable (UINT8 adv_enable, UINT8 num_sets, UINT8* handles,
+                                            UINT16* durations, UINT8* max_adv_events);
+
+extern BOOLEAN btsnd_hcic_ble_read_num_adv_sets (void);
+
+extern BOOLEAN btsnd_hcic_ble_read_extended_max_adv_len (void);
+
+extern BOOLEAN btsnd_hcic_ble_write_extended_rpa (UINT8 set_id, BD_ADDR rpa);
+
+extern BOOLEAN btsnd_hcic_ble_set_extended_scan_params (UINT8 scan_phys,
+                                                        UINT8 scan_type,
+                                                        UINT16 scan_int, UINT16 scan_win,
+                                                        UINT16 scan_int_coded, UINT16 scan_win_coded,
+                                                        UINT8 addr_type_own, UINT8 scan_filter_policy);
+
+extern BOOLEAN btsnd_hcic_ble_set_extended_scan_enable (UINT8 scan_enable, UINT8 duplicate,
+                                                        UINT16 duraton, UINT16 period);
+
+extern BOOLEAN btsnd_hcic_ble_ext_create_ll_conn (UINT8 ini_phy, UINT16 scan_int, UINT16 scan_win,
+                                                  UINT8 init_filter_policy,
+                                                  UINT8 addr_type_peer, BD_ADDR bda_peer,
+                                                  UINT8 addr_type_own,
+                                                  UINT16 conn_int_min, UINT16 conn_int_max,
+                                                  UINT16 conn_latency, UINT16 conn_timeout,
+                                                  UINT16 min_ce_len, UINT16 max_ce_len);
+#endif
 
 #endif /* BLE_INCLUDED */
 

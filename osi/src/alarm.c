@@ -94,13 +94,11 @@ struct alarm_t {
 // unit tests to run faster. It should not be modified by production code.
 int64_t TIMER_INTERVAL_FOR_WAKELOCK_IN_MS = 3000;
 static const clockid_t CLOCK_ID = CLOCK_BOOTTIME;
-
 #if defined(KERNEL_MISSING_CLOCK_BOOTTIME_ALARM) && (KERNEL_MISSING_CLOCK_BOOTTIME_ALARM == TRUE)
 static const clockid_t CLOCK_ID_ALARM = CLOCK_BOOTTIME;
 #else
 static const clockid_t CLOCK_ID_ALARM = CLOCK_BOOTTIME_ALARM;
 #endif
-
 // This mutex ensures that the |alarm_set|, |alarm_cancel|, and alarm callback
 // functions execute serially and not concurrently. As a result, this mutex
 // also protects the |alarms| list.
@@ -606,6 +604,7 @@ static void alarm_queue_ready(fixed_queue_t *queue,
     alarm->deadline = 0;
     alarm->callback = NULL;
     alarm->data = NULL;
+    alarm->queue = NULL;
   }
 
   pthread_mutex_lock(&alarm->callback_lock);
@@ -632,25 +631,30 @@ static void timer_callback(UNUSED_ATTR void *ptr) {
 // thread for that alarm.
 static void callback_dispatch(UNUSED_ATTR void *context) {
   while (true) {
+    period_ms_t just_now;
     semaphore_wait(alarm_expired);
     if (!dispatcher_thread_active)
       break;
 
     pthread_mutex_lock(&monitor);
     alarm_t *alarm;
+    just_now = now();
 
     // Take into account that the alarm may get cancelled before we get to it.
     // We're done here if there are no alarms or the alarm at the front is in
     // the future. Release the monitor lock and exit right away since there's
     // nothing left to do.
     if (list_is_empty(alarms) ||
-        (alarm = list_front(alarms))->deadline > now()) {
+        (alarm = list_front(alarms))->deadline > just_now) {
       reschedule_root_alarm();
       pthread_mutex_unlock(&monitor);
       continue;
     }
 
     list_remove(alarms, alarm);
+
+    if(just_now - alarm->deadline > 1000)
+      LOG_DEBUG(LOG_TAG, "%s Delay in timer callback", __func__);
 
     if (alarm->is_periodic) {
       alarm->prev_deadline = alarm->deadline;

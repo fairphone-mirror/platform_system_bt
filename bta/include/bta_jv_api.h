@@ -68,6 +68,9 @@ typedef UINT8 tBTA_JV_STATUS;
 #define BTA_JV_LAST_SERVICE_ID  BTA_LAST_JV_SERVICE_ID
 #define BTA_JV_NUM_SERVICE_ID   (BTA_LAST_JV_SERVICE_ID - BTA_FIRST_JV_SERVICE_ID + 1)
 
+/* Intermediate Idle timeout(s) for TX/RX*/
+#define BTA_JV_IDLE_TIMEOUT_MS 1000
+
 /* Discoverable modes */
 enum
 {
@@ -269,6 +272,7 @@ typedef struct
     tBTA_JV_STATUS  status;     /* Whether the operation succeeded or failed. */
     UINT32          handle;     /* The connection handle */
     BD_ADDR         rem_bda;    /* The peer address */
+    UINT16          mtu;        /* peer mtu */
 } tBTA_JV_RFCOMM_OPEN;
 /* data associated with BTA_JV_RFCOMM_SRV_OPEN_EVT */
 typedef struct
@@ -277,6 +281,7 @@ typedef struct
     UINT32          handle;             /* The connection handle */
     UINT32          new_listen_handle;  /* The new listen handle */
     BD_ADDR         rem_bda;            /* The peer address */
+    UINT16          mtu;                /* peer mtu */
 } tBTA_JV_RFCOMM_SRV_OPEN;
 
 

@@ -26,6 +26,16 @@ LOCAL_SRC_FILES+= \
 LOCAL_SRC_FILES+= \
 	../udrv/ulinux/uipc.c
 
+ifeq ($(BOARD_USES_WIPOWER),true)
+ifneq ($(TARGET_SUPPORTS_WEARABLES),true)
+LOCAL_SRC_FILES += \
+       ../../../vendor/qcom/opensource/bluetooth/wipower-host/core/src/wipower.c
+else
+LOCAL_SRC_FILES += \
+       ../../../device/qcom/msm8909w/opensource/bluetooth/wipower-host/core/src/wipower.c
+endif
+endif
+
 LOCAL_C_INCLUDES+= . \
 	$(LOCAL_PATH)/../ \
 	$(LOCAL_PATH)/../bta/include \
@@ -53,7 +63,20 @@ LOCAL_C_INCLUDES+= . \
 	$(LOCAL_PATH)/../utils/include \
 	$(bluetooth_C_INCLUDES) \
 	external/tinyxml2 \
-	external/zlib
+    external/zlib \
+    $(call include-path-for, audio-utils)
+
+ifeq ($(BOARD_USES_WIPOWER),true)
+ifneq ($(TARGET_SUPPORTS_WEARABLES),true)
+LOCAL_C_INCLUDES+= \
+       vendor/qcom/opensource/bluetooth/hal/include \
+       vendor/qcom/opensource/bluetooth/wipower-host/core/include
+else
+LOCAL_C_INCLUDES+= \
+       device/qcom/msm8909w/opensource/bluetooth/hal/include \
+       device/qcom/msm8909w/opensource/bluetooth/wipower-host/core/include
+endif
+endif
 
 LOCAL_SHARED_LIBRARIES := \
     libcutils \
@@ -64,7 +87,8 @@ LOCAL_SHARED_LIBRARIES := \
     libprotobuf-cpp-full \
     libmedia \
     libutils \
-    libchrome
+    libchrome \
+    libaudioutils
 
 LOCAL_STATIC_LIBRARIES := \
     libtinyxml2 \
@@ -98,6 +122,7 @@ LOCAL_LDLIBS := -Wl,-Bsymbolic,-Bsymbolic-functions
 LOCAL_REQUIRED_MODULES := \
     bt_did.conf \
     bt_stack.conf \
+    interop_database.conf \
     libbt-hci \
     libbt-vendor
 

@@ -45,6 +45,7 @@
 
 #include "osi/include/osi.h"
 
+#include "device/include/interop.h"
 
 extern fixed_queue_t *btu_general_alarm_queue;
 
@@ -226,6 +227,15 @@ static void hidh_l2cif_connect_ind (BD_ADDR  bd_addr, UINT16 l2cap_cid, UINT16 p
     p_hcon = &hh_cb.devices[i].conn;
     p_dev  = &hh_cb.devices[i];
 
+    /* Stop the retry timer if active */
+#if (HID_HOST_MAX_CONN_RETRY > 0)
+#if (HID_HOST_REPAGE_WIN > 0)
+    HIDH_TRACE_DEBUG ("HID-Host stopping retry timer as l2cap is connected from remote side");
+    p_dev->conn_tries = HID_HOST_MAX_CONN_RETRY+1;
+    alarm_cancel(p_dev->conn.process_repage_timer);
+#endif
+#endif
+
     /* Check we are in the correct state for this */
     if (psm == HID_PSM_INTERRUPT)
     {
@@ -264,18 +274,31 @@ static void hidh_l2cif_connect_ind (BD_ADDR  bd_addr, UINT16 l2cap_cid, UINT16 p
 
     if (psm == HID_PSM_CONTROL)
     {
+        bt_bdaddr_t remote_bdaddr;
         p_hcon->conn_flags = 0;
         p_hcon->ctrl_cid   = l2cap_cid;
         p_hcon->ctrl_id    = l2cap_id;
         p_hcon->disc_reason = HID_L2CAP_CONN_FAIL;  /* In case disconnection occurs before security is completed, then set CLOSE_EVT reason code to 'connection failure' */
 
         p_hcon->conn_state = HID_CONN_STATE_SECURITY;
-        if(btm_sec_mx_access_request (p_dev->addr, HID_PSM_CONTROL,
-            FALSE, BTM_SEC_PROTO_HID,
-            (p_dev->attr_mask & HID_SEC_REQUIRED) ? HID_SEC_CHN : HID_NOSEC_CHN,
-            &hidh_sec_check_complete_term, p_dev) == BTM_CMD_STARTED)
+        bdcpy(remote_bdaddr.address, p_dev->addr);
+
+        if (!interop_match_addr(INTEROP_DISABLE_AUTH_FOR_HID_POINTING, (bt_bdaddr_t *)&remote_bdaddr))
         {
+            if(btm_sec_mx_access_request (p_dev->addr, HID_PSM_CONTROL,
+                FALSE, BTM_SEC_PROTO_HID,
+                (p_dev->attr_mask & HID_SEC_REQUIRED) ? HID_SEC_CHN : HID_NOSEC_CHN,
+                &hidh_sec_check_complete_term, p_dev) == BTM_CMD_STARTED)
+            {
+                L2CA_ConnectRsp (bd_addr, l2cap_id, l2cap_cid, L2CAP_CONN_PENDING, L2CAP_CONN_OK);
+            }
+        }
+        else
+        {
+            /* device is blacklisted, don't perform authentication */
             L2CA_ConnectRsp (bd_addr, l2cap_id, l2cap_cid, L2CAP_CONN_PENDING, L2CAP_CONN_OK);
+            hidh_sec_check_complete_term(p_dev->addr, BT_TRANSPORT_BR_EDR,
+                p_dev, BTM_SUCCESS);
         }
 
         return;
@@ -298,6 +321,7 @@ static void hidh_l2cif_connect_ind (BD_ADDR  bd_addr, UINT16 l2cap_cid, UINT16 p
 void hidh_process_repage_timer_timeout(void *data)
 {
   uint8_t dhandle = PTR_TO_UINT(data);
+  GENERATE_VENDOR_LOGS();
   hidh_try_repage(dhandle);
 }
 
@@ -312,15 +336,17 @@ void hidh_process_repage_timer_timeout(void *data)
 *******************************************************************************/
 void hidh_try_repage(UINT8 dhandle)
 {
-    tHID_HOST_DEV_CTB *device;
+    HIDH_TRACE_DEBUG ("HID-Host Connection retry timeout fired");
+    if (HID_SUCCESS == hidh_conn_initiate(dhandle))
+    {
 
-    hidh_conn_initiate(dhandle);
+        tHID_HOST_DEV_CTB *device;
+        device = &hh_cb.devices[dhandle];
+        device->conn_tries++;
 
-    device = &hh_cb.devices[dhandle];
-    device->conn_tries++;
-
-    hh_cb.callback(dhandle, device->addr, HID_HDEV_EVT_RETRYING,
-                   device->conn_tries, NULL ) ;
+        hh_cb.callback(dhandle, device->addr, HID_HDEV_EVT_RETRYING,
+                       device->conn_tries, NULL ) ;
+    }
 }
 
 /*******************************************************************************
@@ -367,6 +393,7 @@ void hidh_sec_check_complete_orig (BD_ADDR bd_addr, tBT_TRANSPORT transport, voi
             }
         }
 #endif
+        GENERATE_VENDOR_LOGS();
         p_dev->conn.disc_reason = HID_ERR_AUTH_FAILED;      /* Save reason for disconnecting */
         hidh_conn_disconnect(dhandle);
     }
@@ -428,21 +455,35 @@ static void hidh_l2cif_connect_cfm (UINT16 l2cap_cid, UINT16 result)
 #endif
         {
             reason = HID_L2CAP_CONN_FAIL | (UINT32) result ;
+            HIDH_TRACE_WARNING ("HID-Host: l2cap connect failed, reason = %d", reason);
             hh_cb.callback( dhandle, hh_cb.devices[dhandle].addr, HID_HDEV_EVT_CLOSE, reason, NULL ) ;
+            GENERATE_VENDOR_LOGS();
         }
         return;
     }
     /* receive Control Channel connect confirmation */
     if (l2cap_cid == p_hcon->ctrl_cid)
     {
+        bt_bdaddr_t remote_address;
+
         /* check security requirement */
         p_hcon->conn_state = HID_CONN_STATE_SECURITY;
         p_hcon->disc_reason = HID_L2CAP_CONN_FAIL;  /* In case disconnection occurs before security is completed, then set CLOSE_EVT reason code to "connection failure" */
+        bdcpy(remote_address.address, p_dev->addr);
 
-        btm_sec_mx_access_request (p_dev->addr, HID_PSM_CONTROL,
-            TRUE, BTM_SEC_PROTO_HID,
-            (p_dev->attr_mask & HID_SEC_REQUIRED) ? HID_SEC_CHN : HID_NOSEC_CHN,
-            &hidh_sec_check_complete_orig, p_dev);
+        if (!interop_match_addr(INTEROP_DISABLE_AUTH_FOR_HID_POINTING, (bt_bdaddr_t *)&remote_address))
+        {
+            btm_sec_mx_access_request (p_dev->addr, HID_PSM_CONTROL,
+                TRUE, BTM_SEC_PROTO_HID,
+                (p_dev->attr_mask & HID_SEC_REQUIRED) ? HID_SEC_CHN : HID_NOSEC_CHN,
+                &hidh_sec_check_complete_orig, p_dev);
+        }
+        else
+        {
+            /* device is blacklisted, don't perform authentication */
+             hidh_sec_check_complete_orig(p_dev->addr, BT_TRANSPORT_BR_EDR,
+                p_dev, BTM_SUCCESS);
+        }
     }
     else
     {
@@ -512,7 +553,9 @@ static void hidh_l2cif_config_ind (UINT16 l2cap_cid, tL2CAP_CFG_INFO *p_cfg)
                 reason = HID_L2CAP_REQ_FAIL ;
                 p_hcon->conn_state = HID_CONN_STATE_UNUSED;
                 hidh_conn_disconnect (dhandle);
+                HIDH_TRACE_WARNING ("HID-Host: l2cap config failed, reason = %d", reason);
                 hh_cb.callback( dhandle, hh_cb.devices[dhandle].addr, HID_HDEV_EVT_CLOSE, reason, NULL ) ;
+                GENERATE_VENDOR_LOGS();
                 return;
             }
             else
@@ -572,7 +615,9 @@ static void hidh_l2cif_config_cfm (UINT16 l2cap_cid, tL2CAP_CFG_INFO *p_cfg)
     {
         hidh_conn_disconnect (dhandle);
         reason = HID_L2CAP_CFG_FAIL | (UINT32) p_cfg->result ;
+        HIDH_TRACE_WARNING ("HID-Host: l2cap config ind failed, reason = %d", reason);
         hh_cb.callback( dhandle, hh_cb.devices[dhandle].addr, HID_HDEV_EVT_CLOSE, reason, NULL ) ;
+        GENERATE_VENDOR_LOGS();
         return;
     }
 
@@ -590,7 +635,9 @@ static void hidh_l2cif_config_cfm (UINT16 l2cap_cid, tL2CAP_CFG_INFO *p_cfg)
                 reason = HID_L2CAP_REQ_FAIL ;
                 p_hcon->conn_state = HID_CONN_STATE_UNUSED;
                 hidh_conn_disconnect (dhandle);
+                HIDH_TRACE_WARNING ("HID-Host: l2cap config ind failed 2, reason = %d", reason);
                 hh_cb.callback( dhandle, hh_cb.devices[dhandle].addr, HID_HDEV_EVT_CLOSE, reason, NULL ) ;
+                GENERATE_VENDOR_LOGS();
                 return;
             }
             else
@@ -664,6 +711,8 @@ static void hidh_l2cif_disconnect_ind (UINT16 l2cap_cid, BOOLEAN ack_needed)
         if( !ack_needed )
             disc_res = btm_get_acl_disc_reason_code();
 
+        HIDH_TRACE_EVENT ("HID-Host: acl disconnect reason %d", disc_res);
+
 #if (HID_HOST_MAX_CONN_RETRY > 0)
         if( (disc_res == HCI_ERR_CONNECTION_TOUT || disc_res == HCI_ERR_UNSPECIFIED) &&
             (!(hh_cb.devices[dhandle].attr_mask & HID_RECONN_INIT)) &&
@@ -671,10 +720,12 @@ static void hidh_l2cif_disconnect_ind (UINT16 l2cap_cid, BOOLEAN ack_needed)
         {
             hh_cb.devices[dhandle].conn_tries = 0;
             period_ms_t interval_ms = HID_HOST_REPAGE_WIN * 1000;
+            HIDH_TRACE_EVENT ("HID-Host: starting timer for reconnection");
             alarm_set_on_queue(hh_cb.devices[dhandle].conn.process_repage_timer,
                                interval_ms, hidh_process_repage_timer_timeout,
                                UINT_TO_PTR(dhandle), btu_general_alarm_queue);
             hh_cb.callback( dhandle,  hh_cb.devices[dhandle].addr, HID_HDEV_EVT_CLOSE, disc_res, NULL);
+            GENERATE_VENDOR_LOGS();
         }
         else
 #endif
@@ -694,7 +745,7 @@ static void hidh_l2cif_disconnect_ind (UINT16 l2cap_cid, BOOLEAN ack_needed)
             {
                 hid_close_evt_reason = HID_ERR_AUTH_FAILED;
             }
-
+            HIDH_TRACE_EVENT ("HID-Host: disconnect ind, reason = %d", hid_close_evt_reason);
             hh_cb.callback( dhandle,  hh_cb.devices[dhandle].addr, HID_HDEV_EVT_CLOSE, hid_close_evt_reason, NULL ) ;
         }
     }
@@ -744,6 +795,7 @@ static void hidh_l2cif_disconnect_cfm (UINT16 l2cap_cid, UINT16 result)
     {
         hh_cb.devices[dhandle].state = HID_DEV_NO_CONN;
         p_hcon->conn_state = HID_CONN_STATE_UNUSED;
+        HIDH_TRACE_EVENT ("HID-Host: disconnect cfm, reason = %d", p_hcon->disc_reason);
         hh_cb.callback( dhandle, hh_cb.devices[dhandle].addr, HID_HDEV_EVT_CLOSE, p_hcon->disc_reason, NULL ) ;
     }
 }
@@ -1024,7 +1076,10 @@ tHID_STATUS hidh_conn_initiate (UINT8 dhandle)
     tHID_HOST_DEV_CTB *p_dev = &hh_cb.devices[dhandle];
 
     if( p_dev->conn.conn_state != HID_CONN_STATE_UNUSED )
+    {
+        HIDH_TRACE_WARNING ("HID-Host connection state not unused (%d)", p_dev->conn.conn_state);
         return( HID_ERR_CONN_IN_PROCESS );
+    }
 
     p_dev->conn.ctrl_cid = 0;
     p_dev->conn.intr_cid = 0;
@@ -1046,6 +1101,8 @@ tHID_STATUS hidh_conn_initiate (UINT8 dhandle)
         HIDH_TRACE_WARNING ("HID-Host Originate failed");
         hh_cb.callback( dhandle,  hh_cb.devices[dhandle].addr, HID_HDEV_EVT_CLOSE,
                                 HID_ERR_L2CAP_FAILED, NULL ) ;
+        GENERATE_VENDOR_LOGS();
+        return HID_ERR_L2CAP_FAILED;
     }
     else
     {
@@ -1102,10 +1159,12 @@ static void hidh_conn_retry(  UINT8 dhandle )
     p_dev->conn.conn_state = HID_CONN_STATE_UNUSED;
 #if (HID_HOST_REPAGE_WIN > 0)
     period_ms_t interval_ms = HID_HOST_REPAGE_WIN * 1000;
+    HIDH_TRACE_DEBUG ("HID-Host starting timer of %d sec", interval_ms);
     alarm_set_on_queue(p_dev->conn.process_repage_timer,
                        interval_ms, hidh_process_repage_timer_timeout,
                        UINT_TO_PTR(dhandle), btu_general_alarm_queue);
 #else
-    hidh_process_repage_process(dhandle);
+    HIDH_TRACE_DEBUG ("HID-Host calling timeout function");
+    hidh_try_repage(dhandle);
 #endif
 }

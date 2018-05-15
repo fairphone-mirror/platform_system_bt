@@ -42,6 +42,8 @@
 /* maximum length of data to read from RFCOMM */
 #define BTA_HF_CLIENT_RFC_READ_MAX     512
 
+BOOLEAN is_sniff_disabled = false;
+
 /*******************************************************************************
 **
 ** Function         bta_hf_client_register
@@ -107,6 +109,9 @@ void bta_hf_client_deregister(tBTA_HF_CLIENT_DATA *p_data)
 
     /* disable */
     bta_hf_client_scb_disable();
+
+    if (is_sniff_disabled == true)
+        is_sniff_disabled = false;
 }
 
 /*******************************************************************************
@@ -427,6 +432,9 @@ void bta_hf_client_rfc_close(tBTA_HF_CLIENT_DATA *p_data)
         bta_hf_client_close_server();
         bta_hf_client_scb_disable();
     }
+
+    if (is_sniff_disabled == true)
+        is_sniff_disabled = false;
 }
 
 /*******************************************************************************
@@ -457,7 +465,7 @@ void bta_hf_client_disc_int_res(tBTA_HF_CLIENT_DATA *p_data)
     }
 
     /* free discovery db */
-    bta_hf_client_free_db(p_data);
+    bta_hf_client_free_db_int(p_data);
 
     /* send ourselves sdp ok/fail event */
     bta_hf_client_sm_execute(event, p_data);
@@ -475,6 +483,7 @@ void bta_hf_client_disc_int_res(tBTA_HF_CLIENT_DATA *p_data)
 *******************************************************************************/
 void bta_hf_client_disc_acp_res(tBTA_HF_CLIENT_DATA *p_data)
 {
+    APPL_TRACE_DEBUG ("%s: Status: %d", __func__, p_data->disc_result.status);
     /* if found service */
     if (p_data->disc_result.status == SDP_SUCCESS ||
         p_data->disc_result.status == SDP_DB_FULL)
@@ -484,7 +493,7 @@ void bta_hf_client_disc_acp_res(tBTA_HF_CLIENT_DATA *p_data)
     }
 
     /* free discovery db */
-    bta_hf_client_free_db(p_data);
+    bta_hf_client_free_db_acp(p_data);
 }
 
 /*******************************************************************************
@@ -760,4 +769,57 @@ void bta_hf_client_binp(char *number)
     evt.number.number[BTA_HF_CLIENT_NUMBER_LEN] = '\0';
 
     (*bta_hf_client_cb.p_cback)(BTA_HF_CLIENT_BINP_EVT, &evt);
+}
+
+/*******************************************************************************
+**
+** Function         bta_hf_client_cgmi
+**
+** Description      Send CGMI event to application.
+**
+**
+** Returns          void
+**
+*******************************************************************************/
+void bta_hf_client_cgmi(char *str)
+{
+    tBTA_HF_CLIENT evt;
+
+    memset(&evt, 0, sizeof(evt));
+
+    strlcpy(evt.cgmi.name, str, BTA_HF_CLIENT_MANUFACTURER_ID + 1);
+
+    (*bta_hf_client_cb.p_cback)(BTA_HF_CLIENT_CGMI_EVT, &evt);
+}
+
+/*******************************************************************************
+**
+** Function         bta_hf_client_cgmm
+**
+** Description      Send CGMM event to application.
+**
+**
+** Returns          void
+**
+*******************************************************************************/
+void bta_hf_client_cgmm(char *str)
+{
+    tBTA_HF_CLIENT evt;
+
+    memset(&evt, 0, sizeof(evt));
+
+    strlcpy(evt.cgmm.model, str, BTA_HF_CLIENT_MANUFACTURER_MODEL + 1);
+
+    APPL_TRACE_DEBUG("%s: phone model is %s", __func__, evt.cgmm.model);
+
+#ifdef SNIFF_DISABLE
+   if (strncmp(evt.cgmm.model, "+CGMM: iPhone", 13) == 0)
+   {
+       APPL_TRACE_WARNING("%s: Changing policy to disable sniff", __func__);
+       bta_sys_clear_policy(BTA_ID_HS, HCI_ENABLE_SNIFF_MODE, bta_hf_client_cb.scb.peer_addr);
+       is_sniff_disabled = true;
+   }
+#endif
+
+    (*bta_hf_client_cb.p_cback)(BTA_HF_CLIENT_CGMM_EVT, &evt);
 }

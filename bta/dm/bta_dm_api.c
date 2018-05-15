@@ -65,8 +65,6 @@ tBTA_STATUS BTA_EnableBluetooth(tBTA_DM_SEC_CBACK *p_cback)
     if (bta_dm_cb.disabling)
         return BTA_FAILURE;
 
-    bta_dm_init_cb();
-
     bta_sys_register(BTA_ID_DM, &bta_dm_reg );
     bta_sys_register(BTA_ID_DM_SEARCH, &bta_dm_search_reg );
 
@@ -190,6 +188,95 @@ void BTA_DmSetVisibility(tBTA_DM_DISC disc_mode, tBTA_DM_CONN conn_mode, UINT8 p
     p_msg->conn_paired_only = conn_filter;
 
     bta_sys_sendmsg(p_msg);
+}
+
+/*******************************************************************************
+**
+** Function         BTA_DmHciRawCommand
+**
+** Description      This function sends the HCI Raw  command
+**                  to the controller
+**
+**
+** Returns          tBTA_STATUS
+**
+*******************************************************************************/
+tBTA_STATUS BTA_DmHciRawCommand (UINT16 opcode, UINT8 param_len,
+                                         UINT8 *p_param_buf,
+                                         tBTA_RAW_CMPL_CBACK *p_cback)
+{
+
+    tBTA_DM_API_RAW_COMMAND    *p_msg;
+    UINT16 size;
+
+    size = sizeof (tBTA_DM_API_RAW_COMMAND) + param_len;
+    p_msg = (tBTA_DM_API_RAW_COMMAND *) osi_malloc(size);
+    if (p_msg != NULL)
+    {
+        p_msg->hdr.event = BTA_DM_API_HCI_RAW_COMMAND_EVT;
+        p_msg->opcode = opcode;
+        p_msg->param_len = param_len;
+        p_msg->p_param_buf = (UINT8 *)(p_msg + 1);
+        p_msg->p_cback = p_cback;
+
+        memcpy (p_msg->p_param_buf, p_param_buf, param_len);
+
+        bta_sys_sendmsg(p_msg);
+    }
+    return BTA_SUCCESS;
+
+}
+
+/*******************************************************************************
+**
+** Function         BTA_DmVendorSpecificCommand
+**
+** Description      This function sends the vendor specific command
+**                  to the controller
+**
+**
+** Returns          tBTA_STATUS
+**
+*******************************************************************************/
+tBTA_STATUS BTA_DmVendorSpecificCommand (UINT16 opcode, UINT8 param_len,
+                                         UINT8 *p_param_buf,
+                                         tBTA_VENDOR_CMPL_CBACK *p_cback)
+{
+
+    tBTA_DM_API_VENDOR_SPECIFIC_COMMAND    *p_msg;
+    UINT16 size;
+
+    /* If p_cback is NULL, Notify application */
+    if (p_cback == NULL)
+    {
+        return (BTA_FAILURE);
+    }
+    else
+    {
+        size = sizeof (tBTA_DM_API_VENDOR_SPECIFIC_COMMAND) + param_len;
+        if ((p_msg = (tBTA_DM_API_VENDOR_SPECIFIC_COMMAND *) osi_malloc(size)) != NULL)
+        {
+            p_msg->hdr.event = BTA_DM_API_VENDOR_SPECIFIC_COMMAND_EVT;
+            p_msg->opcode = opcode;
+            p_msg->p_param_buf = (UINT8 *)(p_msg + 1);
+            p_msg->p_cback = p_cback;
+
+            if (p_param_buf && param_len)
+            {
+                memcpy (p_msg->p_param_buf, p_param_buf, param_len);
+                p_msg->param_len = param_len;
+            }
+            else
+            {
+                p_msg->param_len = 0;
+                p_msg->p_param_buf = NULL;
+
+            }
+
+            bta_sys_sendmsg(p_msg);
+        }
+        return (BTA_SUCCESS);
+    }
 }
 
 /*******************************************************************************
@@ -847,10 +934,10 @@ void BTA_DmSetBleConnScanParams(UINT32 scan_interval, UINT32 scan_window)
 ** Returns          void
 **
 *******************************************************************************/
-
 #if BLE_INCLUDED == TRUE
-void BTA_DmSetBleScanParams(tGATT_IF client_if, UINT32 scan_interval,
-                            UINT32 scan_window, tBLE_SCAN_MODE scan_mode,
+void BTA_DmSetBleScanParams(tGATT_IF client_if, UINT8 scan_phys, UINT32 scan_interval,
+                            UINT32 scan_window, UINT16 scan_interval_coded,
+                            UINT16 scan_window_coded, tBLE_SCAN_MODE scan_mode,
                             tBLE_SCAN_PARAM_SETUP_CBACK scan_param_setup_cback)
 {
     tBTA_DM_API_BLE_SCAN_PARAMS *p_msg =
@@ -858,11 +945,14 @@ void BTA_DmSetBleScanParams(tGATT_IF client_if, UINT32 scan_interval,
 
     p_msg->hdr.event = BTA_DM_API_BLE_SCAN_PARAM_EVT;
     p_msg->client_if = client_if;
+    p_msg->scan_phys = scan_phys;
     p_msg->scan_int = scan_interval;
     p_msg->scan_window = scan_window;
+    p_msg->scan_int_coded = scan_interval_coded;
+    p_msg->scan_window_coded = scan_window_coded;
+
     p_msg->scan_mode = scan_mode;
     p_msg->scan_param_setup_cback = scan_param_setup_cback;
-
     bta_sys_sendmsg(p_msg);
 }
 #endif  // BLE_INCLUDED == TRUE
@@ -1456,18 +1546,19 @@ void BTA_BleUpdateAdvInstParam (UINT8 inst_id, tBTA_BLE_ADV_PARAMS *p_params)
 **
 *******************************************************************************/
 void BTA_BleCfgAdvInstData (UINT8 inst_id, BOOLEAN is_scan_rsp,
-                            tBTA_BLE_AD_MASK data_mask,
+                            tBTA_BLE_AD_MASK data_mask, UINT8 frag_pref,
                             tBTA_BLE_ADV_DATA *p_data)
 {
-  tBTA_DM_API_BLE_MULTI_ADV_DATA *p_msg = osi_calloc(sizeof(*p_msg));
+    tBTA_DM_API_BLE_MULTI_ADV_DATA *p_msg = osi_calloc(sizeof(*p_msg));
 
-  p_msg->hdr.event = BTA_DM_API_BLE_MULTI_ADV_DATA_EVT;
-  p_msg->inst_id = inst_id;
-  p_msg->is_scan_rsp = is_scan_rsp;
-  p_msg->data_mask = data_mask;
-  memcpy(&p_msg->data, p_data, sizeof(p_msg->data));
+    p_msg->hdr.event     = BTA_DM_API_BLE_MULTI_ADV_DATA_EVT;
+    p_msg->inst_id      = inst_id;
+    p_msg->is_scan_rsp  = is_scan_rsp;
+    p_msg->data_mask     = data_mask;
+    memcpy(&p_msg->data, p_data, sizeof(p_msg->data));
+    p_msg->frag_pref     = frag_pref;
 
-  bta_sys_sendmsg(p_msg);
+    bta_sys_sendmsg(p_msg);
 }
 
 /*******************************************************************************
@@ -1793,6 +1884,59 @@ void BTA_DmBleSetDataLength(BD_ADDR remote_device, UINT16 tx_data_length)
     bta_sys_sendmsg(p_msg);
 }
 
+/*******************************************************************************
+**
+** Function         BTA_DmBleSetPhy
+**
+** Description      This function is to set Tx and Rx Phy for a connection
+**
+** Returns          void
+**
+*******************************************************************************/
+void BTA_DmBleSetPhy(BD_ADDR remote_device, UINT8 all_phy, UINT8 tx_phy,
+                     UINT8 rx_phy, UINT16 phy_options)
+{
+    tBTA_DM_API_BLE_SET_PHY *p_msg;
+
+    if ((p_msg = (tBTA_DM_API_BLE_SET_PHY *)osi_malloc(sizeof(tBTA_DM_API_BLE_SET_PHY)))
+                  != NULL)
+    {
+        bdcpy(p_msg->remote_bda, remote_device);
+        p_msg->all_phy = all_phy;
+        p_msg->tx_phy = tx_phy;
+        p_msg->rx_phy = rx_phy;
+        p_msg->phy_options = phy_options;
+        p_msg->hdr.event = BTA_DM_API_SET_BLE_PHY_EVT;
+
+        bta_sys_sendmsg(p_msg);
+    }
+}
+
+/*******************************************************************************
+**
+** Function         BTA_DmBleSetDefaultPhy
+**
+** Description      This function is to set default Tx and Rx Phy
+**
+** Returns          void
+**
+*******************************************************************************/
+void BTA_DmBleSetDefaultPhy(UINT8 all_phy, UINT8 tx_phy, UINT8 rx_phy)
+{
+    tBTA_DM_API_BLE_SET_DEFAULT_PHY *p_msg;
+
+    if ((p_msg = (tBTA_DM_API_BLE_SET_DEFAULT_PHY *)osi_malloc(sizeof(tBTA_DM_API_BLE_SET_DEFAULT_PHY)))
+                  != NULL)
+    {
+        p_msg->all_phy = all_phy;
+        p_msg->tx_phy = tx_phy;
+        p_msg->rx_phy = rx_phy;
+        p_msg->hdr.event = BTA_DM_API_SET_DEFAULT_BLE_PHY_EVT;
+
+        bta_sys_sendmsg(p_msg);
+    }
+}
+
 #endif
 
 /*******************************************************************************
@@ -1877,7 +2021,7 @@ void BTA_DmCloseACL(BD_ADDR bd_addr, BOOLEAN remove_dev, tBTA_TRANSPORT transpor
 ** Returns          void.
 **
 *******************************************************************************/
-extern void BTA_DmBleObserve(BOOLEAN start, UINT8 duration,
+extern void BTA_DmBleObserve(BOOLEAN start, UINT16 duration, UINT16 period,
                              tBTA_DM_SEARCH_CBACK *p_results_cb)
 {
     tBTA_DM_API_BLE_OBSERVE *p_msg =
@@ -1888,6 +2032,7 @@ extern void BTA_DmBleObserve(BOOLEAN start, UINT8 duration,
     p_msg->hdr.event = BTA_DM_API_BLE_OBSERVE_EVT;
     p_msg->start = start;
     p_msg->duration = duration;
+    p_msg->period = period;
     p_msg->p_cback = p_results_cb;
 
     bta_sys_sendmsg(p_msg);

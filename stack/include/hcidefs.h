@@ -27,6 +27,7 @@
 #define HCI_PROTO_VERSION_4_0 0x06      /* Version for BT spec 4.0          */
 #define HCI_PROTO_VERSION_4_1 0x07      /* Version for BT spec 4.1          */
 #define HCI_PROTO_VERSION_4_2 0x08      /* Version for BT spec 4.2          */
+#define HCI_PROTO_VERSION_5_0 0x09      /* Version for BT spec 5.0          */
 
 /*
 **  Definitions for HCI groups
@@ -312,6 +313,7 @@
 #define HCI_BLE_WRITE_ADV_ENABLE        (0x000A | HCI_GRP_BLE_CMDS)
 #define HCI_BLE_WRITE_SCAN_PARAMS       (0x000B | HCI_GRP_BLE_CMDS)
 #define HCI_BLE_WRITE_SCAN_ENABLE       (0x000C | HCI_GRP_BLE_CMDS)
+
 #define HCI_BLE_CREATE_LL_CONN          (0x000D | HCI_GRP_BLE_CMDS)
 #define HCI_BLE_CREATE_CONN_CANCEL      (0x000E | HCI_GRP_BLE_CMDS)
 #define HCI_BLE_READ_WHITE_LIST_SIZE    (0x000F | HCI_GRP_BLE_CMDS)
@@ -348,6 +350,30 @@
 #define HCI_BLE_READ_RESOLVABLE_ADDR_LOCAL  (0x002C | HCI_GRP_BLE_CMDS)
 #define HCI_BLE_SET_ADDR_RESOLUTION_ENABLE  (0x002D | HCI_GRP_BLE_CMDS)
 #define HCI_BLE_SET_RAND_PRIV_ADDR_TIMOUT   (0x002E | HCI_GRP_BLE_CMDS)
+#define HCI_BLE_SET_PRIVACY_MODE            (0x004E | HCI_GRP_BLE_CMDS)
+
+#define HCI_BLE_SET_DEFAULT_PHY_RATE        (0x0031 | HCI_GRP_BLE_CMDS)
+#define HCI_BLE_SET_PHY_RATE                (0x0032 | HCI_GRP_BLE_CMDS)
+
+#define HCI_BLE_ENH_RECEIVER_TEST           (0x0033 | HCI_GRP_BLE_CMDS)
+#define HCI_BLE_ENH_TRANSMITTER_TEST        (0x0034 | HCI_GRP_BLE_CMDS)
+
+/* BLE ADV EXTENSION COMMANDS */
+#define HCI_BLE_WRITE_EXTENDED_ADV_RPA      (0x0035 | HCI_GRP_BLE_CMDS)
+#define HCI_BLE_WRITE_EXTENDED_ADV_PARAMS   (0x0036 | HCI_GRP_BLE_CMDS)
+#define HCI_BLE_WRITE_EXTENDED_ADV_DATA     (0x0037 | HCI_GRP_BLE_CMDS)
+#define HCI_BLE_WRITE_EXTENDED_SCAN_RSP_DATA (0x0038 | HCI_GRP_BLE_CMDS)
+#define HCI_BLE_WRITE_EXTENDED_ADV_ENABLE   (0x0039 | HCI_GRP_BLE_CMDS)
+#define HCI_BLE_READ_NUM_ADV_SETS           (0x003B | HCI_GRP_BLE_CMDS)
+#define HCI_BLE_READ_MAX_ADV_LENGTH         (0x003A | HCI_GRP_BLE_CMDS)
+#define HCI_BLE_WRITE_EXT_SCAN_PARAMS       (0x0041 | HCI_GRP_BLE_CMDS)
+#define HCI_BLE_WRITE_EXT_SCAN_ENABLE       (0x0042 | HCI_GRP_BLE_CMDS)
+#define HCI_BLE_EXT_CREATE_LL_CONN          (0x0043 | HCI_GRP_BLE_CMDS)
+
+#define BTM_BLE_EXT_ADV_INT_FRAG            0x00
+#define BTM_BLE_EXT_ADV_FIRST_FRAG          0x01
+#define BTM_BLE_EXT_ADV_LAST_FRAG           0x02
+#define BTM_BLE_EXT_ADV_COMPLETE           0x03
 
 /* LE Get Vendor Capabilities Command OCF */
 #define HCI_BLE_VENDOR_CAP_OCF    (0x0153 | HCI_GRP_VENDOR_SPECIFIC)
@@ -372,6 +398,14 @@
 
 /* Controller debug info OCF */
 #define HCI_CONTROLLER_DEBUG_INFO_OCF     (0x015B | HCI_GRP_VENDOR_SPECIFIC)
+/* SOC Logging OCF */
+#define HCI_VS_HOST_LOG_OPCODE    (0x0017 | HCI_GRP_VENDOR_SPECIFIC)
+
+/* VOIP Network Wifi OCF */
+#define HCI_VSC_VOIP_NETWORK_WIFI_OCF   (0x001C | HCI_GRP_VENDOR_SPECIFIC)
+
+/* subcode for VOIP Network Wifi */
+#define HCI_VSC_SUBCODE_VOIP_NETWORK_WIFI               0x01
 
 /* subcode for multi adv feature */
 #define BTM_BLE_MULTI_ADV_SET_PARAM                     0x01
@@ -705,6 +739,14 @@
 #define HCI_BLE_DATA_LENGTH_CHANGE_EVT      0x07
 #define HCI_BLE_ENHANCED_CONN_COMPLETE_EVT  0x0a
 #define HCI_BLE_DIRECT_ADV_EVT              0x0b
+#define HCI_BLE_PHY_UPDATE_EVT              0x0c
+#if (defined BLE_EXTENDED_ADV_SUPPORT && BLE_EXTENDED_ADV_SUPPORT == TRUE)
+#define HCI_BLE_EXT_ADV_PKT_RPT_EVT         0x0d
+#define HCI_BLE_SCAN_TIMEOUT_EVT            0x11
+#define HCI_BLE_EXT_ADV_TERMINATED_EVT      0x12
+#endif
+
+
 
 /* Definitions for LE Channel Map */
 #define HCI_BLE_CHNL_MAP_SIZE               5
@@ -1442,7 +1484,8 @@ typedef struct
 #define HCI_EXT_FEATURES_PAGE_0     0       /* Extended Feature Page 0 (regular features) */
 #define HCI_EXT_FEATURES_PAGE_1     1       /* Extended Feature Page 1 */
 #define HCI_EXT_FEATURES_PAGE_2     2       /* Extended Feature Page 2 */
-#define HCI_EXT_FEATURES_PAGE_MAX   HCI_EXT_FEATURES_PAGE_2
+#define HCI_EXT_FEATURES_PAGE_3     3       /* Extended Feature Page 3 */
+#define HCI_EXT_FEATURES_PAGE_MAX   HCI_EXT_FEATURES_PAGE_3
 
 #define HCI_FEATURE_BYTES_PER_PAGE      8
 
@@ -1782,6 +1825,17 @@ typedef struct
 #define HCI_LE_FEATURE_DATA_LEN_EXT_MASK       0x20
 #define HCI_LE_FEATURE_DATA_LEN_EXT_OFF        0
 #define HCI_LE_DATA_LEN_EXT_SUPPORTED(x) ((x)[HCI_LE_FEATURE_DATA_LEN_EXT_OFF] & HCI_LE_FEATURE_DATA_LEN_EXT_MASK)
+
+/* 2Mbps support */
+#define HCI_LE_FEATURE_TWO_MBPS_MASK           0x01
+#define HCI_LE_FEATURE_TWO_MBPS                1
+#define HCI_LE_TWO_MBPS_SUPPORTED(x) ((x)[HCI_LE_FEATURE_TWO_MBPS] & HCI_LE_FEATURE_TWO_MBPS_MASK)
+
+/* Advertisement Length Extensions  */
+#define HCI_LE_FEATURE_ADV_EXT_MASK            0x10
+#define HCI_LE_FEATURE_ADV_EXT_OFF             1
+#define HCI_LE_ADV_EXTENSION_SUPPORTED(x) ((x)[HCI_LE_FEATURE_ADV_EXT_OFF] & HCI_LE_FEATURE_ADV_EXT_MASK)
+
 
 /*
 **   Local Supported Commands encoding
@@ -2604,6 +2658,12 @@ typedef struct
 #define HCI_SUPP_COMMANDS_RLE_RC_CONN_PARAM_UPD_NEG_RPY_MASK          0x20
 #define HCI_SUPP_COMMANDS_LE_RC_CONN_PARAM_UPD_NEG_RPY_OFF           33
 #define HCI_LE_RC_CONN_PARAM_UPD_NEG_RPY_SUPPORTED(x)      ((x)[HCI_SUPP_COMMANDS_LE_RC_CONN_PARAM_UPD_NEG_RPY_OFF] & HCI_SUPP_COMMANDS_RLE_RC_CONN_PARAM_UPD_NEG_RPY_MASK)
+
+/* support for LE privacy mode command (byte 39 bit 2)*/
+#define HCI_SUPP_COMMANDS_LE_SET_PRIVACY_MODE_MASK          0x04
+#define HCI_SUPP_COMMANDS_LE_SET_PRIVACY_MODE_OFF           39
+#define HCI_LE_SET_PRIVACY_MODE_SUPPORTED(x)      ((x)[HCI_SUPP_COMMANDS_LE_SET_PRIVACY_MODE_OFF] & HCI_SUPP_COMMANDS_LE_SET_PRIVACY_MODE_MASK)
+
 
 #endif
 

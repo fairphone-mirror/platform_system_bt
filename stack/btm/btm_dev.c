@@ -295,6 +295,11 @@ tBTM_SEC_DEV_REC *btm_sec_alloc_dev (BD_ADDR bd_addr)
 *******************************************************************************/
 void btm_sec_free_dev (tBTM_SEC_DEV_REC *p_dev_rec)
 {
+    p_dev_rec->bond_type = BOND_TYPE_UNKNOWN;
+    p_dev_rec->sec_flags = 0;
+    p_dev_rec->sm4 = BTM_SM4_UNKNOWN;
+    p_dev_rec->p_callback = NULL;
+
 #if BLE_INCLUDED == TRUE
     /* Clear out any saved BLE keys */
     btm_sec_clear_ble_keys (p_dev_rec);
@@ -469,7 +474,8 @@ void btm_consolidate_dev(tBTM_SEC_DEV_REC *p_target_rec)
 
             /* remove the combined record */
             list_remove(btm_cb.sec_dev_rec, p_dev_rec);
-            break;
+
+            p_dev_rec->bond_type = BOND_TYPE_UNKNOWN;
         }
 
         /* an RPA device entry is a duplicate of the target record */
@@ -483,7 +489,6 @@ void btm_consolidate_dev(tBTM_SEC_DEV_REC *p_target_rec)
                 /* remove the combined record */
                 list_remove(btm_cb.sec_dev_rec, p_dev_rec);
             }
-            break;
         }
     }
 #endif
