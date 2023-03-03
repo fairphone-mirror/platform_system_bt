@@ -61,6 +61,7 @@ import android.bluetooth.OobData;
 import android.os.ParcelUuid;
 import android.os.ParcelFileDescriptor;
 import android.os.ResultReceiver;
+import android.bluetooth.TctExtIBluetooth;
 
 /**
  * System private API for talking with the Bluetooth service.
@@ -192,5 +193,6 @@ interface IBluetooth
     int getDeviceType(in BluetoothDevice device);
 
     boolean isBroadcastActive();
+    TctExtIBluetooth getTctExtIBluetoothInterface();
 
 }
